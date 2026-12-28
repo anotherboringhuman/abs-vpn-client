@@ -1,0 +1,17 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "ABS VPN Test",
+  "identifier": "top.absvpn.client.test",
+  "app": {
+    "windows": [
+      {
+        "title": "ABS VPN Test",
+        "width": 1000,
+        "height": 720,
+        "center": true,
+        "visible": false,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-gpu-rasterization"
+      }
+    ]
+  }
+}

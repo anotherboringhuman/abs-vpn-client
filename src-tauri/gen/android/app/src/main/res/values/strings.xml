@@ -1,0 +1,3 @@
+<resources>
+    <!-- app_name и main_activity_title задаются в app/build.gradle.kts: у тестовой сборки своё название. -->
+</resources>

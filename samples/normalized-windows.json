@@ -1,0 +1,375 @@
+{
+ "log": {
+  "loglevel": "warning",
+  "access": "none"
+ },
+ "inbounds": [
+  {
+   "tag": "abs-tun",
+   "port": 0,
+   "protocol": "tun",
+   "settings": {
+    "name": "ABS VPN",
+    "desc": "ABS VPN",
+    "mtu": 1500,
+    "gateway": [
+     "172.19.0.1/30"
+    ],
+    "dns": [
+     "1.1.1.1"
+    ],
+    "autoSystemRoutingTable": [
+     "0.0.0.0/0"
+    ],
+    "autoOutboundsInterface": "auto",
+    "autoSystemWfpBlockLeak": [
+     "dns",
+     "misconfigtun"
+    ]
+   },
+   "sniffing": {
+    "enabled": true,
+    "destOverride": [
+     "http",
+     "tls",
+     "quic"
+    ]
+   }
+  }
+ ],
+ "dns": {
+  "servers": [
+   {
+    "address": "https://77.88.8.8/dns-query",
+    "domains": [
+     "geosite:category-ru",
+     "geosite:whitelist",
+     "domain:ru",
+     "domain:su",
+     "domain:xn--p1ai",
+     "domain:xn--p1acf",
+     "domain:xn--80adxhks",
+     "domain:moscow",
+     "domain:tatar"
+    ],
+    "skipFallback": true,
+    "timeoutMs": 1500
+   },
+   "https://1.1.1.1/dns-query",
+   "https://8.8.8.8/dns-query"
+  ],
+  "queryStrategy": "UseIPv4",
+  "enableParallelQuery": true,
+  "tag": "abs-dns-out"
+ },
+ "outbounds": [
+  {
+   "tag": "main",
+   "protocol": "vless",
+   "settings": {
+    "address": "de1.example.com",
+    "port": 443,
+    "id": "00000000-0000-4000-8000-000000000000",
+    "encryption": "none",
+    "flow": "xtls-rprx-vision"
+   },
+   "streamSettings": {
+    "network": "tcp",
+    "tcpSettings": {},
+    "security": "reality",
+    "realitySettings": {
+     "serverName": "de1.example.com",
+     "publicKey": "Z84J2IelR9ch3k8VtlVhhs5ycBUlXA7wHBWcBrjqnAw",
+     "shortId": "0123456789abcdef",
+     "fingerprint": "chrome"
+    }
+   }
+  },
+  {
+   "tag": "reserve",
+   "protocol": "vless",
+   "settings": {
+    "address": "de2.example.com",
+    "port": 443,
+    "id": "00000000-0000-4000-8000-000000000000",
+    "encryption": "none",
+    "flow": "xtls-rprx-vision"
+   },
+   "streamSettings": {
+    "network": "tcp",
+    "tcpSettings": {},
+    "security": "reality",
+    "realitySettings": {
+     "serverName": "de2.example.com",
+     "publicKey": "Z84J2IelR9ch3k8VtlVhhs5ycBUlXA7wHBWcBrjqnAw",
+     "shortId": "0123456789abcdef",
+     "fingerprint": "chrome"
+    }
+   }
+  },
+  {
+   "tag": "backup",
+   "protocol": "vless",
+   "settings": {
+    "address": "de3.example.com",
+    "port": 443,
+    "id": "00000000-0000-4000-8000-000000000000",
+    "encryption": "none",
+    "flow": "xtls-rprx-vision"
+   },
+   "streamSettings": {
+    "network": "tcp",
+    "tcpSettings": {},
+    "security": "reality",
+    "realitySettings": {
+     "serverName": "de3.example.com",
+     "publicKey": "Z84J2IelR9ch3k8VtlVhhs5ycBUlXA7wHBWcBrjqnAw",
+     "shortId": "0123456789abcdef",
+     "fingerprint": "chrome"
+    }
+   }
+  },
+  {
+   "tag": "direct",
+   "protocol": "freedom"
+  },
+  {
+   "tag": "block",
+   "protocol": "blackhole"
+  },
+  {
+   "tag": "abs-dns",
+   "protocol": "dns",
+   "settings": {
+    "rules": [
+     {
+      "qType": "1,28",
+      "action": "hijack"
+     },
+     {
+      "action": "direct"
+     }
+    ]
+   },
+   "streamSettings": {
+    "sockopt": {
+     "dialerProxy": "abs-dns-loop"
+    }
+   }
+  },
+  {
+   "tag": "abs-dns-loop",
+   "protocol": "loopback",
+   "settings": {
+    "inboundTag": "abs-dns-loop"
+   }
+  }
+ ],
+ "routing": {
+  "domainStrategy": "IPOnDemand",
+  "balancers": [
+   {
+    "tag": "auto",
+    "selector": [
+     "main",
+     "reserve"
+    ],
+    "strategy": {
+     "type": "leastLoad",
+     "settings": {
+      "expected": 1,
+      "maxRTT": "3s",
+      "tolerance": 0.5,
+      "costs": [
+       {
+        "regexp": false,
+        "match": "main",
+        "value": 1
+       },
+       {
+        "regexp": false,
+        "match": "reserve",
+        "value": 10000
+       }
+      ]
+     }
+    },
+    "fallbackTag": "backup"
+   }
+  ],
+  "rules": [
+   {
+    "type": "field",
+    "inboundTag": [
+     "abs-tun"
+    ],
+    "port": "53",
+    "outboundTag": "abs-dns"
+   },
+   {
+    "type": "field",
+    "protocol": [
+     "bittorrent"
+    ],
+    "outboundTag": "block"
+   },
+   {
+    "type": "field",
+    "domain": [
+     "geosite:torrent"
+    ],
+    "outboundTag": "block"
+   },
+   {
+    "type": "field",
+    "domain": [
+     "geosite:category-ads"
+    ],
+    "outboundTag": "block"
+   },
+   {
+    "type": "field",
+    "protocol": [
+     "quic"
+    ],
+    "outboundTag": "block"
+   },
+   {
+    "type": "field",
+    "domain": [
+     "domain:2ip.ru"
+    ],
+    "balancerTag": "auto"
+   },
+   {
+    "type": "field",
+    "domain": [
+     "domain:2ip.io"
+    ],
+    "balancerTag": "auto"
+   },
+   {
+    "type": "field",
+    "domain": [
+     "geosite:google-play"
+    ],
+    "balancerTag": "auto"
+   },
+   {
+    "type": "field",
+    "domain": [
+     "geosite:github"
+    ],
+    "balancerTag": "auto"
+   },
+   {
+    "type": "field",
+    "domain": [
+     "geosite:twitch-ads"
+    ],
+    "balancerTag": "auto"
+   },
+   {
+    "type": "field",
+    "domain": [
+     "geosite:youtube"
+    ],
+    "balancerTag": "auto"
+   },
+   {
+    "type": "field",
+    "domain": [
+     "geosite:telegram"
+    ],
+    "balancerTag": "auto"
+   },
+   {
+    "type": "field",
+    "domain": [
+     "geosite:tiktok"
+    ],
+    "balancerTag": "auto"
+   },
+   {
+    "type": "field",
+    "domain": [
+     "geosite:private"
+    ],
+    "outboundTag": "direct"
+   },
+   {
+    "type": "field",
+    "domain": [
+     "geosite:category-ru"
+    ],
+    "outboundTag": "direct"
+   },
+   {
+    "type": "field",
+    "domain": [
+     "geosite:whitelist"
+    ],
+    "outboundTag": "direct"
+   },
+   {
+    "type": "field",
+    "domain": [
+     "geosite:escapefromtarkov"
+    ],
+    "outboundTag": "direct"
+   },
+   {
+    "type": "field",
+    "domain": [
+     "domain:steamcontent.com"
+    ],
+    "outboundTag": "direct"
+   },
+   {
+    "type": "field",
+    "domain": [
+     "geosite:twitch"
+    ],
+    "outboundTag": "direct"
+   },
+   {
+    "type": "field",
+    "domain": [
+     "geosite:faceit"
+    ],
+    "outboundTag": "direct"
+   },
+   {
+    "type": "field",
+    "ip": [
+     "geoip:private"
+    ],
+    "outboundTag": "direct"
+   },
+   {
+    "type": "field",
+    "ip": [
+     "geoip:direct"
+    ],
+    "outboundTag": "direct"
+   },
+   {
+    "type": "field",
+    "network": "tcp,udp",
+    "balancerTag": "auto"
+   }
+  ]
+ },
+ "burstObservatory": {
+  "subjectSelector": [
+   "main",
+   "reserve"
+  ],
+  "pingConfig": {
+   "destination": "https://www.gstatic.com/generate_204",
+   "interval": "30s",
+   "sampling": 3,
+   "timeout": "5s"
+  }
+ }
+}

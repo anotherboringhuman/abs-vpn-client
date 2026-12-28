@@ -1,0 +1,19 @@
+[package]
+name = "abs-probe"
+description = "Замер задержки: GET с keep-alive через локальный вход ядра. Общий для Windows и Android"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+abs-core.workspace = true
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+url = "2"
+webpki-roots = "1"
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

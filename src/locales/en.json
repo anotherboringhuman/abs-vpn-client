@@ -1,0 +1,346 @@
+{
+  "app": {
+    "name": "ABS VPN",
+    "version": "ABS VPN · version {version}",
+    "core": "Xray {version}"
+  },
+  "nav": {
+    "label": "Sections",
+    "home": "Home",
+    "servers": "Servers",
+    "apps": "Apps",
+    "settings": "Settings",
+    "updateDot": "new version available"
+  },
+  "connect": {
+    "off": "Connect VPN",
+    "connecting": "Cancel connection",
+    "on": "Disconnect VPN"
+  },
+  "status": {
+    "off": "Disconnected",
+    "connecting": "Connecting",
+    "on": "Connected"
+  },
+  "home": {
+    "server": {
+      "title": "Server",
+      "aria": "Server: {name}. Choose another"
+    },
+    "subscription": {
+      "title": "Subscription",
+      "activeUntil": "Active until {date}",
+      "unlimited": "No expiry date",
+      "expired": "Expired on {date}",
+      "renew": "Renew",
+      "daysLeft": {
+        "one": "{n} day left",
+        "few": "{n} days left",
+        "many": "{n} days left",
+        "other": "{n} days left"
+      }
+    },
+    "error": {
+      "offline": { "title": "No internet", "text": "Check your connection and try again", "textWaiting": "The VPN will turn on by itself when the network is back" },
+      "portal": { "title": "This network needs you to sign in", "text": "Open the sign-in page. After that the VPN turns on by itself", "textAndroid": "Sign in to the network in Wi-Fi settings. After that the VPN turns on by itself" },
+      "serverDown": { "title": "Server is not responding", "text": "Choose another location" },
+      "expired": { "title": "Subscription has expired", "text": "Renew it in the bot" },
+      "traffic": { "title": "Out of data", "text": "It resets on {date}, or renew in the bot", "textNoDate": "Renew your subscription in the bot" },
+      "devices": { "title": "Too many devices", "text": "Remove a device you don't use in the bot" },
+      "otherVpn": { "title": "Another VPN is in the way", "text": "Turn it off and try again", "textAndroid": "To switch back to ABS VPN, tap the connect button" },
+      "service": { "title": "ABS VPN can't start the VPN", "text": "Restart your computer: choose Restart, not Shut down. If that doesn't help, install the app again", "textAndroid": "Restart your phone. If that doesn't help, install the app again" },
+      "permission": { "title": "Permission needed", "text": "Android won't let the VPN start without it" },
+      "battery": { "title": "Android stopped the VPN", "text": "Let the app run in the background so it doesn't happen again" },
+      "blocked": {
+        "title": "Internet is blocked",
+        "text": "The VPN dropped, reconnecting",
+        "titleApps": "Apps that use the VPN are offline",
+        "textApps": "The VPN isn't responding, trying to reconnect. Apps without the VPN work as usual",
+        "textOff": "The VPN didn't start, so the internet is closed. Choose another location or turn off blocking",
+        "textIdle": "The VPN isn't working, so the internet is closed. Turn on the VPN or turn off blocking",
+        "textOtherVpn": "Another VPN is in the way. Turn it off and turn on ABS VPN, or turn off blocking",
+        "textOffline": "There's no network right now. Check your connection and turn on the VPN, or turn off blocking",
+        "textService": "ABS VPN can't start the VPN. Turn off blocking or restart your computer",
+        "textAndroid": "Your phone settings don't allow internet without a VPN. Turn on the VPN or change this setting"
+      }
+    },
+    "action": {
+      "servers": "Servers",
+      "renew": "Renew",
+      "allow": "Allow",
+      "unblock": "Turn off blocking",
+      "settings": "Settings",
+      "signIn": "Sign in"
+    }
+  },
+  "servers": {
+    "title": "Servers",
+    "updated": "Subscription updated {ago}",
+    "refresh": "Update subscription",
+    "search": "Search countries",
+    "legend": "What the icons mean",
+    "auto": "Automatic",
+    "autoLabel": "Automatic choice",
+    "ms": "{n} ms",
+    "unavailable": "Unavailable",
+    "checking": "checking",
+    "loading": "Loading servers",
+    "notFound": "Nothing found",
+    "empty": {
+      "title": "No servers yet",
+      "action": "Update"
+    },
+    "down": {
+      "title": "The selected server is not responding",
+      "text": "You can still connect, but another location is a better choice"
+    },
+    "marker": {
+      "gemini": "Gemini works",
+      "torrent": "Torrents are allowed"
+    }
+  },
+  "time": {
+    "justNow": "just now",
+    "minutes": "{n} min ago",
+    "hours": "{n} h ago",
+    "date": "on {date}"
+  },
+  "settings": {
+    "title": "Settings",
+    "connection": "Connection",
+    "startup": {
+      "title": "Launch at startup",
+      "text": "Open ABS VPN when you sign in to Windows"
+    },
+    "autoConnect": {
+      "title": "Auto-connect",
+      "text": "Turn on VPN when the app starts"
+    },
+    "killSwitch": {
+      "title": "Kill Switch",
+      "text": "Block the internet if the VPN drops",
+      "textApps": "Block the internet for apps that use the VPN if it drops",
+      "android": "Block the internet while the VPN isn't working",
+      "guide": {
+        "text": "While the VPN is off or reconnecting, your phone won't let any app reach the internet. This is a setting of Android itself, so only you can turn it on.",
+        "on": "How to turn it on",
+        "step1": "Open VPN settings with the button below",
+        "step2": "Tap the gear next to ABS VPN",
+        "step3": "Turn on “Always-on VPN”",
+        "step4": "Turn on “Block connections without VPN”",
+        "off": "How to turn it off",
+        "offText": "In the same place, turn off “Block connections without VPN”. The internet will work without the VPN right away.",
+        "note": "Names on your phone may differ a little",
+        "action": "Open VPN settings",
+        "apps": { "title": "Apps without the VPN will lose the internet", "text": "Some of your apps work without the VPN. With this setting on, your phone won’t let them reach the internet at all" }
+      }
+    },
+    "theme": {
+      "title": "Theme",
+      "system": "System",
+      "light": "Light",
+      "dark": "Dark"
+    },
+    "language": {
+      "title": "Language",
+      "system": "System",
+      "ru": "Русский",
+      "en": "English"
+    },
+    "key": {
+      "title": "Access key",
+      "active": "Key is active",
+      "copy": "Copy",
+      "copyAria": "Copy key",
+      "copied": "Copied",
+      "subscription": "Subscription",
+      "refresh": "Update",
+      "replace": "Replace key"
+    },
+    "app": {
+      "title": "App",
+      "support": "Support",
+      "report": {
+        "title": "Report for support",
+        "text": "Doesn't include your key or server addresses",
+        "copy": "Copy",
+        "copyAria": "Copy the report for support",
+        "copied": "Copied. Paste it into the support chat",
+        "failed": "Couldn't copy it. Try again"
+      },
+      "privacy": "Privacy policy",
+      "offer": "Terms of use",
+      "about": "About"
+    },
+    "update": {
+      "title": "Version {version} is available",
+      "text": "The app will download and install it. The VPN turns off during installation, then back on by itself",
+      "textKillSwitch": "The app will download and install it. The VPN and Kill Switch turn off during installation, so sites will see your real address. Then everything turns back on by itself",
+      "textAndroid": "The app will download it, and Android will ask whether to install it. The VPN turns off during installation, then back on by itself",
+      "downloading": "Downloading: {percent}%",
+      "installing": "Starting the installation",
+      "permission": "Tap Update and allow ABS VPN to install apps",
+      "failed": "The update failed. Try again or download the new version from the website",
+      "action": "Update",
+      "site": "Open website"
+    }
+  },
+  "apps": {
+    "title": "Apps",
+    "search": "Search apps",
+    "loading": "Loading apps",
+    "notFound": "Nothing found",
+    "missing": "Not found on this computer",
+    "from": "Opened by {name}",
+    "gamesApart": "Games are listed separately",
+    "mode": {
+      "title": "What uses the VPN",
+      "except": "All except selected",
+      "exceptText": "Selected apps work without the VPN",
+      "only": "Only selected",
+      "onlyText": "All other apps work without the VPN",
+      "rules": "Some sites open directly even in apps that use the VPN: that’s how your subscription is set up.",
+      "empty": "Nothing is selected yet, so all apps use the VPN.",
+      "apply": "Your choice is saved when you leave this screen.",
+      "applyOn": "Changes apply when you leave this screen. The VPN reconnects, and protection drops for a split second.",
+      "applyDesktop": "Your choice is saved automatically.",
+      "applyOnDesktop": "Changes apply when you switch to another tab."
+    },
+    "add": {
+      "action": "Add an app",
+      "hint": "Not in the list? Start the app or game and come back here. Or choose “Add an app” and pick its .exe file.",
+      "dialog": "Choose an app",
+      "files": "Apps",
+      "refusedTitle": "This can’t be added",
+      "refusedText": "Pick the .exe file of another app. ABS VPN itself always uses the VPN"
+    },
+    "ignored": {
+      "title": "All apps use the VPN right now",
+      "text": "Your choice couldn’t be applied. Disconnect the VPN and connect again. If that doesn’t help, contact support"
+    },
+    "mark": { "except": "no VPN", "only": "VPN" },
+    "count": {
+      "all": "All apps use the VPN",
+      "except": {
+        "one": "{n} app without the VPN",
+        "few": "{n} apps without the VPN",
+        "many": "{n} apps without the VPN",
+        "other": "{n} apps without the VPN"
+      },
+      "only": {
+        "one": "Only {n} app uses the VPN",
+        "few": "Only {n} apps use the VPN",
+        "many": "Only {n} apps use the VPN",
+        "other": "Only {n} apps use the VPN"
+      }
+    },
+    "failed": {
+      "title": "Couldn’t load the list of apps",
+      "action": "Try again"
+    },
+    "lockdown": {
+      "title": "Apps without the VPN have no internet",
+      "text": "“Block connections without VPN” is on in your phone’s settings. Turn it off or let all apps use the VPN"
+    }
+  },
+  "about": {
+    "title": "About",
+    "parts": "Built with",
+    "licenses": "Licenses",
+    "count": "Libraries: {n}",
+    "source": "Xray is open source: the link is in the first row of this screen. The app does not modify it."
+  },
+  "key": {
+    "title": "Paste your key",
+    "textPhone": "You only need the key once. After that, the app connects in one tap.",
+    "textDesktop": "You only need the key once. After that, the app connects in one click.",
+    "label": "Access key",
+    "hint": "Subscription link from the bot or the website",
+    "paste": "Paste from clipboard",
+    "pasteFailed": "Couldn't read the clipboard. Paste the key into the field by hand",
+    "continue": "Continue",
+    "where": "Where do I get a key?",
+    "back": "Back",
+    "error": {
+      "invalid": "This doesn't look like an ABS VPN key. Copy the key in the bot and paste all of it",
+      "notFound": "Key not found. Check that you copied all of it, or get a new one in the bot",
+      "offline": "No internet. Check your connection and try again",
+      "devices": "Too many devices. Remove a device you don't use in the bot",
+      "unavailable": "Couldn't check the key. Try again in a few minutes"
+    }
+  },
+  "tray": {
+    "open": "Open ABS VPN",
+    "connect": "Connect",
+    "disconnect": "Disconnect",
+    "quit": "Quit",
+    "on": "Connected · {server}",
+    "connecting": "Connecting",
+    "off": "Disconnected",
+    "hintTitle": "ABS VPN keeps running",
+    "hintText": "The app icon is next to the clock. Closing the window doesn't turn the VPN off.",
+    "blockedText": "The VPN isn't working, so the internet is closed. You can turn off blocking in the menu of the icon next to the clock",
+    "portalText": "Open ABS VPN and choose “Sign in”"
+  },
+  "android": {
+    "channel": "VPN status",
+    "except": "Selected apps work without the VPN",
+    "only": "Only selected apps use the VPN"
+  },
+  "dev": {
+    "title": "Developer panel",
+    "hint": "Test builds only. The data is not real.",
+    "hintNative": "Test builds only. The key, servers and connection are real.",
+    "close": "Close",
+    "key": "Key",
+    "keyYes": "Yes",
+    "keyNo": "No",
+    "subscription": "Subscription",
+    "subActive": "30 days",
+    "subSoon": "3 days",
+    "subExpired": "Expired",
+    "subUnlimited": "No expiry",
+    "list": "Server list",
+    "listDesign": "As in design",
+    "listExtended": "Everything else",
+    "listLong": "73 rows",
+    "listLoading": "Loading",
+    "listEmpty": "Empty",
+    "connect": "Next connection",
+    "connectOk": "Succeeds",
+    "update": "New app version",
+    "updateYes": "Yes",
+    "updateNo": "No",
+    "drop": "Drop VPN (Kill Switch)",
+    "dropOffline": "Network is gone",
+    "dropPortal": "Network needs sign-in",
+    "dropDead": "Closed and not connected",
+    "recheck": "Check servers again",
+    "keyRules": "The key is checked against the domain from config/app.json. “404” in the link — key not found, “offline” — no internet, “devices” — device limit.",
+    "route": {
+      "title": "Where a site goes",
+      "input": "Sites, separated by spaces",
+      "hint": "Rules of “{location}”. Pick another location in the server list. Only a normal DNS lookup of the site goes out.",
+      "check": "Check",
+      "busy": "Checking…",
+      "site": "Site",
+      "quic": "HTTP/3",
+      "torrent": "Torrent",
+      "direct": "Direct",
+      "vpn": "Through VPN",
+      "block": "Blocked",
+      "dns": "DNS",
+      "unknown": "Unknown",
+      "rule": "rule {n} → {tag}",
+      "noRule": "no rule → {tag}",
+      "noAddress": "The site has no address: rules by address were not checked.",
+      "error": {
+        "host": "This is not a site address",
+        "server": "No subscription or no such location",
+        "config": "The core rejected the config of this location",
+        "offline": "No network",
+        "failed": "It did not work. See the log"
+      }
+    }
+  }
+}

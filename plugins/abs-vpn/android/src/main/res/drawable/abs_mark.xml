@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Знак ABS VPN одним цветом (assets/logo/mark-white.svg): уведомление и плитка. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="505"
+    android:viewportHeight="505">
+    <group
+        android:translateX="20"
+        android:translateY="31">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M18 213 L11 301 L57 306 L0 390 L78 443 L165 314 L58 305 L113 220Z M354 0 L247 21 L115 218 L223 228 L167 312 L306 324 L290 233 L402 241 L420 333 L308 325 L327 424 L434 403 L420 333 L458 335 L465 247 L405 243 L401 240Z M273 153 L289 233 L224 229 L224 225Z" />
+    </group>
+</vector>

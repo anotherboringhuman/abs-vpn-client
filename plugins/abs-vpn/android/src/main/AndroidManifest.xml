@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Экран «Приложения»: с Android 11 чужие приложения не видны, пока не сказано, какие нужны.
+         Нужны только те, что есть в меню телефона: разрешение на список вообще всех не просим. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+</manifest>

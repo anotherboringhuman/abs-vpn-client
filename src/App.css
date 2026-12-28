@@ -1,0 +1,1133 @@
+/* Экраны приложения. Числа — из design/static/*.html, цвета и шрифты — только токены. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  overflow: hidden;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:root {
+  /* Системные отступы телефона: макет условно берёт 32 сверху и 24 снизу. */
+  --inset-top: max(env(safe-area-inset-top, 0px), var(--android-inset-top, 0px));
+  --inset-bottom: max(env(safe-area-inset-bottom, 0px), var(--android-inset-bottom, 0px));
+  --inset-left: max(env(safe-area-inset-left, 0px), var(--android-inset-left, 0px));
+  --inset-right: max(env(safe-area-inset-right, 0px), var(--android-inset-right, 0px));
+}
+
+a {
+  color: var(--ink);
+}
+
+/* Тонкая полоса прокрутки на ПК; старые WebView это свойство просто пропустят. */
+.phone__scroll,
+.home__scroll,
+.desk__main,
+.key,
+.dev__panel {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ---------- Знак и название ---------- */
+.abs-mark {
+  display: block;
+  flex-shrink: 0;
+  color: var(--ink);
+}
+
+.abs-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.abs-brand__name {
+  font-family: var(--font-sans);
+  font-size: 19px;
+  line-height: 20px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+/* ---------- Чёткие значки на обычных мониторах ----------
+   Значки нарисованы на сетке 24×24. При масштабе Windows 100% и 125% размер 18–22px кладёт линии
+   между пикселями: они выходят серыми и неровными. Здесь клетка сетки — ровно один пиксель экрана,
+   а место в разметке остаётся прежним (отрицательные поля). На телефонах пиксели мельче,
+   там ничего не меняется. Значки 18px (метки серверов, плашки) при 100% и так попадают в пиксели:
+   их размер не трогаем. */
+@media (max-resolution: 1.3dppx) {
+  :root {
+    --icon-crisp: 24px;
+  }
+
+  .abs-icon[width='20'] {
+    width: var(--icon-crisp);
+    height: var(--icon-crisp);
+    margin: calc((20px - var(--icon-crisp)) / 2);
+  }
+
+  .abs-icon[width='22'] {
+    width: var(--icon-crisp);
+    height: var(--icon-crisp);
+    margin: calc((22px - var(--icon-crisp)) / 2);
+  }
+}
+
+/* 125%: 24 пикселя экрана — это 19.2px. */
+@media (min-resolution: 1.2dppx) and (max-resolution: 1.3dppx) {
+  :root {
+    --icon-crisp: 19.2px;
+  }
+
+  .abs-icon[width='18'] {
+    width: var(--icon-crisp);
+    height: var(--icon-crisp);
+    margin: calc((18px - var(--icon-crisp)) / 2);
+  }
+}
+
+/* ---------- Строка сервера ----------
+   Место под значок слева везде 28px: во всех плашках, на всех экранах. Плашка и флаг встают ровно
+   под заголовок группы, значки — на одной вертикали, тексты начинаются с одной линии. */
+.abs-server--grid {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto 20px;
+  column-gap: var(--space-3);
+  align-items: center;
+}
+
+.abs-server--link {
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+}
+
+.abs-flag {
+  display: block;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+/* Скругляет рамка, а не картинка: в флаге лежат слои, часто белый фон под цветными полосами.
+   Браузер сглаживал бы угол у каждого слоя отдельно, и фон просвечивал бы светлой каймой.
+   opacity собирает слои в одну картинку до того, как рамка обрежет угол. */
+.abs-flag img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.999;
+}
+
+.abs-flag.is-empty {
+  background: var(--surface-3);
+}
+
+.abs-server__lead {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  display: grid;
+  place-items: center;
+}
+
+.abs-server__lead.is-best {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.abs-server__lead.is-empty {
+  background: var(--surface-3);
+  color: var(--ink-2);
+}
+
+.abs-server__text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.abs-server__name {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.abs-server__name .abs-row__title {
+  margin-right: 4px;
+}
+
+.abs-server__latency {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+  color: var(--ink-3);
+  white-space: nowrap;
+  justify-self: end;
+}
+
+.abs-server__latency.is-down {
+  font-family: var(--font-sans);
+}
+
+.abs-server__probe {
+  display: block;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--ink-3);
+  opacity: 0.5;
+}
+
+.abs-marker {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: var(--ink-3);
+}
+
+/* ---------- Строка приложения ---------- */
+.abs-app__icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+}
+
+.abs-app__icon.is-empty {
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+  color: var(--ink-2);
+}
+
+/* Путь к программе длинный: хватит начала строки. */
+.abs-app .abs-row__sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.abs-app__mark {
+  flex: none;
+  color: var(--ink-2);
+}
+
+.abs-app__check {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-sm);
+  box-shadow: inset 0 0 0 1.5px var(--line-strong);
+}
+
+.abs-app__check.is-on {
+  background: var(--accent);
+  box-shadow: none;
+  color: var(--on-accent);
+}
+
+/* Два варианта с пояснением: длинный текст переносится, а не обрезается. */
+.abs-choice > * + * {
+  box-shadow: inset 0 1px 0 var(--line);
+}
+
+.abs-choice .abs-row__title {
+  white-space: normal;
+}
+
+/* ---------- Легенда «Что значат значки» ---------- */
+.abs-legend {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+}
+
+.abs-legend__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.abs-legend__icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 22px;
+  flex-shrink: 0;
+  color: var(--ink);
+}
+
+/* ---------- Notice: значок на той же вертикали, что и в строках; кнопка ---------- */
+.abs-notice__icon {
+  display: grid;
+  justify-items: center;
+  width: 28px;
+  flex-shrink: 0;
+}
+
+.abs-notice__action {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+/* ---------- Заготовки строк при загрузке ---------- */
+.abs-skeleton {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  column-gap: var(--space-3);
+  align-items: center;
+}
+
+.abs-skeleton__flag {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+}
+
+.abs-skeleton__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.abs-skeleton__line {
+  height: 14px;
+  width: 60%;
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+}
+
+.abs-skeleton__line + .abs-skeleton__line {
+  width: 30%;
+  height: 10px;
+}
+
+/* ---------- Кнопка «Обновить подписку» ---------- */
+.refresh {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .refresh:hover {
+    background: var(--surface-3);
+  }
+}
+
+/* Рамка — только для тех, кто ходит по экрану клавишами: watchKeyboard в platform.ts. */
+:root:not([data-keyboard]) :focus-visible {
+  outline: none;
+}
+
+.refresh:focus-visible,
+.nav:focus-visible,
+.tab:focus-visible,
+.link:focus-visible,
+a.abs-row:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.is-spin {
+  animation: abs-spin 0.9s linear infinite;
+}
+
+/* ---------- Ссылки текстом ---------- */
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.link:hover {
+  color: var(--ink);
+}
+
+/* ---------- Телефон ---------- */
+.phone {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding-left: var(--inset-left);
+  padding-right: var(--inset-right);
+  background: var(--surface);
+}
+
+.phone__header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: calc(var(--inset-top) + var(--space-3)) var(--space-4) var(--space-4);
+  flex-shrink: 0;
+}
+
+.phone__header--home {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 0;
+}
+
+.phone__scroll {
+  flex-grow: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: 0 var(--space-4) var(--space-5);
+}
+
+/* На низком экране главная прокручивается, а не налезает на шапку. */
+.home__scroll {
+  flex-grow: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.home__center {
+  flex-grow: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-6);
+  padding: var(--space-5) var(--space-4);
+}
+
+.home__bottom {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: 0 var(--space-4) var(--space-5);
+}
+
+.tabbar {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  height: calc(56px + var(--inset-bottom));
+  flex-shrink: 0;
+  border-top: 1px solid var(--line);
+  padding-bottom: var(--inset-bottom);
+}
+
+.tab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+
+.tab.is-on {
+  color: var(--ink);
+}
+
+/* Наведение — только там, где есть мышь: на телефоне подсветка «залипает» после касания. */
+@media (hover: hover) {
+  .tab:hover {
+    color: var(--ink);
+  }
+}
+
+.tab__label {
+  font-weight: 500;
+}
+
+.tab__icon {
+  position: relative;
+}
+
+/* Точка «есть новая версия» в углу иконки «Настройки»: рисунка не касается. */
+.dot {
+  position: absolute;
+  top: -3px;
+  right: -6px;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: var(--ink);
+}
+
+/* ---------- ПК ---------- */
+.desk {
+  display: flex;
+  height: 100%;
+  background: var(--surface);
+}
+
+.desk__aside {
+  width: 220px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-5) var(--space-4);
+  border-right: 1px solid var(--line);
+}
+
+.desk__aside .abs-brand {
+  padding: 0 var(--space-3);
+}
+
+.desk__nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.nav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  height: 44px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--ink-2);
+  text-align: left;
+  cursor: pointer;
+}
+
+.nav:hover {
+  background: var(--surface-3);
+  color: var(--ink);
+}
+
+.nav.is-on {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.nav__icon {
+  position: relative;
+}
+
+/* На обычном мониторе значок крупнее своего места, поэтому точка выше. */
+.nav__icon .dot {
+  top: -6px;
+}
+
+.desk__foot {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  padding: 0 var(--space-3);
+}
+
+.version {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  text-align: inherit;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.desk__main {
+  flex-grow: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  overflow-y: auto;
+}
+
+.desk__column {
+  width: 420px;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-6) 0;
+}
+
+.desk__home {
+  flex-grow: 1;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-6);
+}
+
+.desk__home-column {
+  width: 420px;
+  max-width: 100%;
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.desk__home-bottom {
+  width: 100%;
+  margin-top: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* ---------- Заголовок экрана с кнопкой справа ---------- */
+.titlebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.titlebar__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.muted {
+  color: var(--ink-3);
+}
+
+/* ---------- Главная: группы во всю ширину ---------- */
+.home__group {
+  width: 100%;
+}
+
+.subrow {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  column-gap: var(--space-3);
+  align-items: center;
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+}
+
+.subrow.has-action {
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+}
+
+.subrow__icon {
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+}
+
+.subrow__text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.subrow__text .abs-row__title {
+  white-space: normal;
+}
+
+/* ---------- Серверы ---------- */
+.servers__head,
+.servers__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.servers__list {
+  gap: var(--space-5);
+}
+
+.servers__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-7) var(--space-4);
+  text-align: center;
+}
+
+.servers__nothing {
+  color: var(--ink-3);
+  text-align: center;
+  padding: var(--space-5) 0;
+}
+
+/* ---------- Настройки: иконки без плашки, как в макете ---------- */
+.settings .abs-setting__icon {
+  background: transparent;
+  width: 28px;
+  height: 24px;
+}
+
+/* У кнопки без рамки поля невидимы: значок или слово встают под стрелками соседних строк. */
+.settings .abs-setting > .abs-btn--ghost {
+  margin-right: calc(-1 * (var(--space-3) + 1px));
+}
+
+.settings .abs-row__sub.mono-small {
+  color: var(--ink-2);
+}
+
+button.abs-setting.is-link {
+  text-align: left;
+}
+
+/* Длинные названия в настройках переносятся, а не обрезаются. */
+.settings .abs-row__title {
+  white-space: normal;
+}
+
+.settings__version {
+  text-align: center;
+  color: var(--ink-3);
+}
+
+/* ---------- Ключ ---------- */
+.key {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow-y: auto;
+  background: var(--surface);
+}
+
+.key--phone {
+  padding: calc(var(--inset-top) + var(--space-6)) calc(var(--inset-right) + var(--space-4))
+    calc(var(--inset-bottom) + var(--space-4)) calc(var(--inset-left) + var(--space-4));
+}
+
+.key--phone.has-back {
+  padding-top: calc(var(--inset-top) + var(--space-3));
+}
+
+/* Стрелка и значок «Вставить» — на одной линии с заголовком и полем: поля самой кнопки невидимы. */
+.key__back {
+  align-self: flex-start;
+  margin-left: calc(-1 * (var(--space-3) + 7px));
+  margin-bottom: var(--space-3);
+}
+
+.key__intro {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-7);
+}
+
+.key__intro p {
+  color: var(--ink-2);
+}
+
+.key__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-6);
+}
+
+.key__paste {
+  display: flex;
+  margin-left: calc(-1 * (var(--space-3) + 3px));
+}
+
+.key__spacer {
+  flex-grow: 1;
+  min-height: var(--space-6);
+}
+
+.key__actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.key__where {
+  color: var(--ink-2);
+}
+
+.key__where:hover {
+  color: var(--ink);
+}
+
+.key__header {
+  display: flex;
+  align-items: center;
+  height: 64px;
+  padding: 0 var(--space-6);
+  flex-shrink: 0;
+}
+
+.key__header .key__back {
+  align-self: center;
+  margin-bottom: 0;
+}
+
+.key__main {
+  flex-grow: 1;
+  display: flex;
+  padding: 0 var(--space-6) 64px;
+}
+
+.key__column {
+  width: 420px;
+  max-width: 100%;
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.key__column .key__intro,
+.key__column .key__field {
+  margin-top: 0;
+}
+
+.key__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+}
+
+/* ---------- Приложения ---------- */
+.apps__header .key__back {
+  margin-bottom: calc(-1 * var(--space-1));
+}
+
+/* Вкладок внизу нет: место под системную полосу оставляет сам список. */
+.apps__scroll {
+  padding-bottom: calc(var(--inset-bottom) + var(--space-5));
+}
+
+/* ---------- Kill Switch на Android: подсказка по шагам ---------- */
+.key--phone.guide {
+  gap: var(--space-5);
+}
+
+.guide .key__back {
+  margin-bottom: 0;
+}
+
+.guide .key__spacer {
+  min-height: 0;
+}
+
+.guide__intro {
+  margin-top: 0;
+}
+
+.guide__steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.guide__steps > * + * {
+  box-shadow: inset 0 1px 0 var(--line);
+}
+
+.guide__number {
+  flex: none;
+  width: 28px;
+  text-align: center;
+  color: var(--ink-3);
+}
+
+.guide__off {
+  margin: 0;
+}
+
+/* ---------- О приложении ---------- */
+.license__chev {
+  transition: transform 0.2s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .license__chev {
+    transition: none;
+  }
+}
+
+.license__chev.is-open {
+  transform: rotate(90deg);
+}
+
+.license__body {
+  padding: 0 var(--space-4) var(--space-4);
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.license__body ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.license__body p {
+  margin: var(--space-4) 0 0;
+  white-space: pre-wrap;
+}
+
+/* ---------- Панель разработчика ---------- */
+.dev {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: var(--scrim);
+}
+
+.dev__panel {
+  width: 100%;
+  max-width: 460px;
+  max-height: 88%;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-5) var(--space-4) calc(var(--inset-bottom) + var(--space-5));
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: var(--surface);
+  box-shadow: var(--shadow-overlay);
+}
+
+@media (min-width: 640px) {
+  .dev {
+    align-items: center;
+  }
+
+  .dev__panel {
+    border-radius: var(--radius-lg);
+    padding-bottom: var(--space-5);
+  }
+}
+
+.dev__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.dev__hint {
+  color: var(--ink-3);
+}
+
+.dev__route {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.dev__route-line {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .is-spin {
+    animation-duration: 2.4s;
+  }
+}
+
+/* ---------- Крупный шрифт и узкий экран ----------
+   --text-scale и data-tight ставит watchTextSize() (src/platform.ts): во сколько раз система
+   увеличила шрифт и остаётся ли при этом место для обычной раскладки. */
+.display {
+  --display-scale: min(1, 1.25 / var(--text-scale, 1));
+
+  font-size: calc(40px * var(--display-scale));
+  line-height: calc(44px * var(--display-scale));
+}
+
+/* Вкладки и так крупные из-за иконок: дальше полутора раз подпись не растёт. */
+.tab__label {
+  font-size: calc(13px * min(1, 1.5 / var(--text-scale, 1)));
+  line-height: calc(18px * min(1, 1.5 / var(--text-scale, 1)));
+}
+
+[data-tight] .abs-btn {
+  height: auto;
+  min-height: var(--size-control);
+  padding-top: var(--space-2);
+  padding-bottom: var(--space-2);
+  white-space: normal;
+}
+
+[data-tight] .abs-btn--sm {
+  min-height: var(--size-control-sm);
+}
+
+[data-tight] .tabbar {
+  height: auto;
+  min-height: calc(56px + var(--inset-bottom));
+  padding-top: var(--space-1);
+}
+
+/* Названия переносятся, задержка уходит под протокол. */
+[data-tight] .abs-row__title,
+[data-tight] .abs-row__sub {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+
+[data-tight] .abs-server--grid {
+  grid-template-columns: 28px minmax(0, 1fr) 20px;
+}
+
+[data-tight] .abs-server--grid > :first-child {
+  grid-row: 1 / span 2;
+}
+
+[data-tight] .abs-server__name {
+  flex-wrap: wrap;
+}
+
+[data-tight] .abs-server__latency {
+  grid-row: 2;
+  grid-column: 2;
+  justify-self: start;
+}
+
+[data-tight] .abs-server__check {
+  grid-row: 1 / span 2;
+  grid-column: 3;
+}
+
+/* Кнопка в строке — под текстом; переключатель и стрелка остаются справа. */
+[data-tight] .subrow.has-action {
+  grid-template-columns: 28px minmax(0, 1fr);
+}
+
+[data-tight] .subrow.has-action > .abs-btn {
+  grid-column: 2;
+  justify-self: start;
+  margin-top: var(--space-2);
+}
+
+[data-tight] .settings .abs-setting {
+  flex-wrap: wrap;
+}
+
+[data-tight] .settings .abs-row__text {
+  flex: 1 1 calc(100% - 28px - 52px - 2 * var(--space-3));
+}
+
+[data-tight] .settings .abs-setting > .abs-btn {
+  margin-left: calc(28px + var(--space-3));
+}
+
+[data-tight] .settings .abs-setting > .abs-btn--ghost {
+  margin-left: 25px;
+}
+
+[data-tight] .abs-seg {
+  flex-direction: column;
+}
+
+[data-tight] .abs-seg__item {
+  flex: none;
+  height: auto;
+  min-height: 40px;
+}
+
+[data-tight] .abs-btn--ghost {
+  text-align: left;
+}
+
+/* ---------- Зона касания от 44px ----------
+   Вид не меняется: расширяет только невидимая область вокруг. */
+.abs-switch::after,
+.key__where::after,
+.refresh::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+
+.key__where,
+.refresh {
+  position: relative;
+}
+
+.key__where::after {
+  inset: -13px -8px;
+}

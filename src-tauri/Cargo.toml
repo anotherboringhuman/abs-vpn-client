@@ -1,0 +1,38 @@
+[package]
+name = "abs-vpn"
+description = "ABS VPN"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+# Имя библиотеки отличается от пакета: так советует Tauri из-за cargo#8519 на Windows.
+name = "abs_vpn_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { workspace = true, features = [] }
+abs-core.workspace = true
+serde_json.workspace = true
+
+[dependencies]
+abs-core.workspace = true
+abs-probe.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+getrandom = "0.3"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tauri = { workspace = true, features = ["tray-icon"] }
+tauri-plugin-abs-vpn = { path = "../plugins/abs-vpn" }
+tauri-plugin-clipboard-manager = "2.5"
+tauri-plugin-deep-link = "2.6"
+tauri-plugin-opener = "2.7"
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "gzip"] }
+
+[lints]
+workspace = true
+
+[target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
+tauri-plugin-notification = "2"
+tauri-plugin-single-instance = { version = "2.5", features = ["deep-link"] }

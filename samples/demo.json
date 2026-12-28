@@ -1,0 +1,3236 @@
+[
+ {
+  "dns": {
+   "servers": [
+    "https://1.1.1.1/dns-query",
+    "https://8.8.8.8/dns-query"
+   ],
+   "queryStrategy": "UseIPv4"
+  },
+  "log": {
+   "loglevel": "warning"
+  },
+  "routing": {
+   "domainStrategy": "IPIfNonMatch",
+   "rules": [
+    {
+     "type": "field",
+     "protocol": [
+      "bittorrent"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "geosite:category-ads"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "geosite:private",
+      "geosite:category-ru"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "ip": [
+      "geoip:private",
+      "geoip:direct"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "network": "tcp,udp",
+     "balancerTag": "auto"
+    }
+   ],
+   "balancers": [
+    {
+     "tag": "auto",
+     "selector": [
+      "main",
+      "reserve"
+     ],
+     "strategy": {
+      "type": "leastLoad",
+      "settings": {
+       "expected": 1,
+       "maxRTT": "3s",
+       "costs": [
+        {
+         "match": "main",
+         "value": 1
+        },
+        {
+         "match": "reserve",
+         "value": 10000
+        }
+       ]
+      }
+     },
+     "fallbackTag": "backup"
+    }
+   ]
+  },
+  "inbounds": [
+   {
+    "tag": "socks",
+    "port": 10808,
+    "listen": "127.0.0.1",
+    "protocol": "socks",
+    "settings": {
+     "udp": true,
+     "auth": "noauth"
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   },
+   {
+    "tag": "http",
+    "port": 10809,
+    "listen": "127.0.0.1",
+    "protocol": "http",
+    "settings": {
+     "allowTransparent": false
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   }
+  ],
+  "outbounds": [
+   {
+    "tag": "main",
+    "protocol": "vless",
+    "settings": {
+     "vnext": [
+      {
+       "address": "demo1.example.com",
+       "port": 443,
+       "users": [
+        {
+         "id": "00000000-0000-4000-8000-000000000001",
+         "encryption": "none",
+         "flow": "xtls-rprx-vision"
+        }
+       ]
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "tcp",
+     "tcpSettings": {},
+     "security": "reality",
+     "realitySettings": {
+      "serverName": "demo1.example.com",
+      "publicKey": "CywQniWsfUfMDFb5mYMgMcc5GJDuGJPymbXfmpJW8dE",
+      "shortId": "fa6fbf2f76aefce5",
+      "fingerprint": "chrome"
+     }
+    }
+   },
+   {
+    "tag": "reserve",
+    "protocol": "vless",
+    "settings": {
+     "vnext": [
+      {
+       "address": "demo2.example.com",
+       "port": 443,
+       "users": [
+        {
+         "id": "00000000-0000-4000-8000-000000000001",
+         "encryption": "none",
+         "flow": "xtls-rprx-vision"
+        }
+       ]
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "tcp",
+     "tcpSettings": {},
+     "security": "reality",
+     "realitySettings": {
+      "serverName": "demo2.example.com",
+      "publicKey": "-ybeW9jSR5-N_ywo3bc6Rhe9nYnZGAClksBWv_b2zbI",
+      "shortId": "e35866e9372ce2b2",
+      "fingerprint": "chrome"
+     }
+    }
+   },
+   {
+    "tag": "backup",
+    "protocol": "vless",
+    "settings": {
+     "vnext": [
+      {
+       "address": "demo3.example.com",
+       "port": 443,
+       "users": [
+        {
+         "id": "00000000-0000-4000-8000-000000000001",
+         "encryption": "none",
+         "flow": "xtls-rprx-vision"
+        }
+       ]
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "tcp",
+     "tcpSettings": {},
+     "security": "reality",
+     "realitySettings": {
+      "serverName": "demo3.example.com",
+      "publicKey": "DfL5PZFggLugR1rXgUDQ1tUxy62lVY2apglurz-MEhE",
+      "shortId": "338a06fdadeab852",
+      "fingerprint": "chrome"
+     }
+    }
+   },
+   {
+    "tag": "direct",
+    "protocol": "freedom"
+   },
+   {
+    "tag": "block",
+    "protocol": "blackhole"
+   }
+  ],
+  "remarks": "🇪🇺 Авто | Лучшая локация",
+  "burstObservatory": {
+   "subjectSelector": [
+    "main",
+    "reserve"
+   ],
+   "pingConfig": {
+    "destination": "https://www.gstatic.com/generate_204",
+    "interval": "10s",
+    "sampling": 2,
+    "timeout": "5s"
+   }
+  }
+ },
+ {
+  "dns": {
+   "servers": [
+    "https://1.1.1.1/dns-query",
+    "https://8.8.8.8/dns-query"
+   ],
+   "queryStrategy": "UseIPv4"
+  },
+  "log": {
+   "loglevel": "warning"
+  },
+  "routing": {
+   "domainStrategy": "IPIfNonMatch",
+   "rules": [
+    {
+     "type": "field",
+     "protocol": [
+      "bittorrent"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "geosite:category-ads"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "geosite:private",
+      "geosite:category-ru"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "ip": [
+      "geoip:private",
+      "geoip:direct"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "network": "tcp,udp",
+     "balancerTag": "auto"
+    }
+   ],
+   "balancers": [
+    {
+     "tag": "auto",
+     "selector": [
+      "main",
+      "reserve"
+     ],
+     "strategy": {
+      "type": "leastLoad",
+      "settings": {
+       "expected": 1,
+       "maxRTT": "3s",
+       "costs": [
+        {
+         "match": "main",
+         "value": 1
+        },
+        {
+         "match": "reserve",
+         "value": 10000
+        }
+       ]
+      }
+     },
+     "fallbackTag": "backup"
+    }
+   ]
+  },
+  "inbounds": [
+   {
+    "tag": "socks",
+    "port": 10808,
+    "listen": "127.0.0.1",
+    "protocol": "socks",
+    "settings": {
+     "udp": true,
+     "auth": "noauth"
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   },
+   {
+    "tag": "http",
+    "port": 10809,
+    "listen": "127.0.0.1",
+    "protocol": "http",
+    "settings": {
+     "allowTransparent": false
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   }
+  ],
+  "outbounds": [
+   {
+    "tag": "main",
+    "protocol": "vless",
+    "settings": {
+     "vnext": [
+      {
+       "address": "demo4.example.com",
+       "port": 443,
+       "users": [
+        {
+         "id": "00000000-0000-4000-8000-000000000001",
+         "encryption": "none",
+         "flow": "xtls-rprx-vision"
+        }
+       ]
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "tcp",
+     "tcpSettings": {},
+     "security": "reality",
+     "realitySettings": {
+      "serverName": "demo4.example.com",
+      "publicKey": "dMH-TWQO2UcSDHzjkNxSSBaEeyhigd1nB44TWMLrW0o",
+      "shortId": "9f0b9406cc87bfad",
+      "fingerprint": "chrome"
+     }
+    }
+   },
+   {
+    "tag": "reserve",
+    "protocol": "vless",
+    "settings": {
+     "vnext": [
+      {
+       "address": "demo5.example.com",
+       "port": 443,
+       "users": [
+        {
+         "id": "00000000-0000-4000-8000-000000000001",
+         "encryption": "none"
+        }
+       ]
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "grpc",
+     "grpcSettings": {
+      "serviceName": "demo",
+      "authority": "demo5.example.com",
+      "multiMode": false
+     },
+     "security": "tls",
+     "tlsSettings": {
+      "serverName": "demo5.example.com",
+      "fingerprint": "chrome",
+      "alpn": [
+       "h2"
+      ]
+     }
+    }
+   },
+   {
+    "tag": "backup",
+    "protocol": "trojan",
+    "settings": {
+     "servers": [
+      {
+       "address": "demo6.example.com",
+       "port": 443,
+       "password": "00000000-0000-4000-8000-000000000001"
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "ws",
+     "wsSettings": {
+      "path": "/demo",
+      "host": "demo6.example.com",
+      "headers": {}
+     },
+     "security": "tls",
+     "tlsSettings": {
+      "serverName": "demo6.example.com",
+      "fingerprint": "chrome",
+      "alpn": [
+       "http/1.1"
+      ]
+     }
+    }
+   },
+   {
+    "tag": "direct",
+    "protocol": "freedom"
+   },
+   {
+    "tag": "block",
+    "protocol": "blackhole"
+   }
+  ],
+  "remarks": "🇳🇴 Норвегия ⭐️",
+  "burstObservatory": {
+   "subjectSelector": [
+    "main",
+    "reserve"
+   ],
+   "pingConfig": {
+    "destination": "https://www.gstatic.com/generate_204",
+    "interval": "10s",
+    "sampling": 2,
+    "timeout": "5s"
+   }
+  }
+ },
+ {
+  "dns": {
+   "servers": [
+    "https://1.1.1.1/dns-query",
+    "https://8.8.8.8/dns-query"
+   ],
+   "queryStrategy": "UseIPv4"
+  },
+  "log": {
+   "loglevel": "warning"
+  },
+  "routing": {
+   "domainStrategy": "IPIfNonMatch",
+   "rules": [
+    {
+     "type": "field",
+     "protocol": [
+      "bittorrent"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "geosite:category-ads"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "geosite:private",
+      "geosite:category-ru"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "ip": [
+      "geoip:private",
+      "geoip:direct"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "network": "tcp,udp",
+     "balancerTag": "auto"
+    }
+   ],
+   "balancers": [
+    {
+     "tag": "auto",
+     "selector": [
+      "main",
+      "reserve"
+     ],
+     "strategy": {
+      "type": "leastPing"
+     }
+    }
+   ]
+  },
+  "inbounds": [
+   {
+    "tag": "socks",
+    "port": 10808,
+    "listen": "127.0.0.1",
+    "protocol": "socks",
+    "settings": {
+     "udp": true,
+     "auth": "noauth"
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   },
+   {
+    "tag": "http",
+    "port": 10809,
+    "listen": "127.0.0.1",
+    "protocol": "http",
+    "settings": {
+     "allowTransparent": false
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   }
+  ],
+  "outbounds": [
+   {
+    "tag": "main",
+    "protocol": "vless",
+    "settings": {
+     "vnext": [
+      {
+       "address": "demo7.example.com",
+       "port": 443,
+       "users": [
+        {
+         "id": "00000000-0000-4000-8000-000000000001",
+         "encryption": "none",
+         "flow": "xtls-rprx-vision"
+        }
+       ]
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "tcp",
+     "tcpSettings": {},
+     "security": "reality",
+     "realitySettings": {
+      "serverName": "demo7.example.com",
+      "publicKey": "V1lw3BVzUhzLS_XbDVpm18eYooCQwTLG7aNdQGqWxfE",
+      "shortId": "669038bcfa5b65aa",
+      "fingerprint": "chrome"
+     }
+    }
+   },
+   {
+    "tag": "reserve",
+    "protocol": "vless",
+    "settings": {
+     "vnext": [
+      {
+       "address": "demo8.example.com",
+       "port": 443,
+       "users": [
+        {
+         "id": "00000000-0000-4000-8000-000000000001",
+         "encryption": "none"
+        }
+       ]
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "xhttp",
+     "xhttpSettings": {
+      "mode": "auto",
+      "host": "demo8.example.com",
+      "path": "/demo"
+     },
+     "security": "tls",
+     "tlsSettings": {
+      "serverName": "demo8.example.com",
+      "fingerprint": "chrome",
+      "alpn": [
+       "h2"
+      ]
+     }
+    }
+   },
+   {
+    "tag": "direct",
+    "protocol": "freedom"
+   },
+   {
+    "tag": "block",
+    "protocol": "blackhole"
+   }
+  ],
+  "remarks": "🇮🇸 Исландия",
+  "observatory": {
+   "subjectSelector": [
+    "main",
+    "reserve"
+   ],
+   "probeURL": "https://www.gstatic.com/generate_204",
+   "probeInterval": "10s"
+  }
+ },
+ {
+  "dns": {
+   "servers": [
+    "https://1.1.1.1/dns-query",
+    "https://8.8.8.8/dns-query"
+   ],
+   "queryStrategy": "UseIPv4"
+  },
+  "log": {
+   "loglevel": "warning"
+  },
+  "routing": {
+   "domainStrategy": "IPIfNonMatch",
+   "rules": [
+    {
+     "type": "field",
+     "protocol": [
+      "bittorrent"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "geosite:category-ads"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "geosite:private",
+      "geosite:category-ru"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "ip": [
+      "geoip:private",
+      "geoip:direct"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "network": "tcp,udp",
+     "outboundTag": "proxy"
+    }
+   ]
+  },
+  "inbounds": [
+   {
+    "tag": "socks",
+    "port": 10808,
+    "listen": "127.0.0.1",
+    "protocol": "socks",
+    "settings": {
+     "udp": true,
+     "auth": "noauth"
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": false,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   },
+   {
+    "tag": "http",
+    "port": 10809,
+    "listen": "127.0.0.1",
+    "protocol": "http",
+    "settings": {
+     "allowTransparent": false
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": false,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   }
+  ],
+  "outbounds": [
+   {
+    "tag": "proxy",
+    "protocol": "vless",
+    "settings": {
+     "vnext": [
+      {
+       "address": "demo9.example.com",
+       "port": 443,
+       "users": [
+        {
+         "id": "00000000-0000-4000-8000-000000000001",
+         "encryption": "none",
+         "flow": "xtls-rprx-vision"
+        }
+       ]
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "tcp",
+     "tcpSettings": {},
+     "security": "reality",
+     "realitySettings": {
+      "serverName": "demo9.example.com",
+      "publicKey": "MnEtkED9MKwwTTJ2mgIYeYQwhn9cJqtcHxYxpcqEtpk",
+      "shortId": "f8b38282636fd441",
+      "fingerprint": "chrome"
+     }
+    }
+   },
+   {
+    "tag": "direct",
+    "protocol": "freedom"
+   },
+   {
+    "tag": "block",
+    "protocol": "blackhole"
+   }
+  ],
+  "remarks": "🇮🇪 Ирландия 🏴‍☠️"
+ },
+ {
+  "dns": {
+   "servers": [
+    "https://1.1.1.1/dns-query",
+    "https://8.8.8.8/dns-query"
+   ],
+   "queryStrategy": "UseIPv4"
+  },
+  "log": {
+   "loglevel": "warning"
+  },
+  "routing": {
+   "domainStrategy": "IPIfNonMatch",
+   "rules": [
+    {
+     "type": "field",
+     "protocol": [
+      "bittorrent"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "geosite:category-ads"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "geosite:private",
+      "geosite:category-ru"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "ip": [
+      "geoip:private",
+      "geoip:direct"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "network": "tcp,udp",
+     "balancerTag": "auto"
+    }
+   ],
+   "balancers": [
+    {
+     "tag": "auto",
+     "selector": [
+      "main"
+     ],
+     "strategy": {
+      "type": "leastLoad",
+      "settings": {
+       "expected": 1,
+       "maxRTT": "3s",
+       "costs": [
+        {
+         "match": "main",
+         "value": 1
+        }
+       ]
+      }
+     },
+     "fallbackTag": "backup"
+    }
+   ]
+  },
+  "inbounds": [
+   {
+    "tag": "socks",
+    "port": 10808,
+    "listen": "127.0.0.1",
+    "protocol": "socks",
+    "settings": {
+     "udp": true,
+     "auth": "noauth"
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   },
+   {
+    "tag": "http",
+    "port": 10809,
+    "listen": "127.0.0.1",
+    "protocol": "http",
+    "settings": {
+     "allowTransparent": false
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   }
+  ],
+  "outbounds": [
+   {
+    "tag": "main",
+    "protocol": "vless",
+    "settings": {
+     "vnext": [
+      {
+       "address": "demo10.example.com",
+       "port": 443,
+       "users": [
+        {
+         "id": "00000000-0000-4000-8000-000000000001",
+         "encryption": "none",
+         "flow": "xtls-rprx-vision"
+        }
+       ]
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "tcp",
+     "tcpSettings": {},
+     "security": "reality",
+     "realitySettings": {
+      "serverName": "demo10.example.com",
+      "publicKey": "Xq_UIvHwiHeMLWQpafQl6ypa2lHXGxXLSUHIiBwkmtE",
+      "shortId": "014eb2263b4bf93f",
+      "fingerprint": "chrome"
+     }
+    }
+   },
+   {
+    "tag": "backup",
+    "protocol": "trojan",
+    "settings": {
+     "servers": [
+      {
+       "address": "demo11.example.com",
+       "port": 443,
+       "password": "00000000-0000-4000-8000-000000000001"
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "tcp",
+     "tcpSettings": {},
+     "security": "tls",
+     "tlsSettings": {
+      "serverName": "demo11.example.com",
+      "fingerprint": "chrome",
+      "alpn": [
+       "h2",
+       "http/1.1"
+      ]
+     }
+    }
+   },
+   {
+    "tag": "direct",
+    "protocol": "freedom"
+   },
+   {
+    "tag": "block",
+    "protocol": "blackhole"
+   }
+  ],
+  "remarks": "🇵🇹 Португалия ⭐",
+  "burstObservatory": {
+   "subjectSelector": [
+    "main"
+   ],
+   "pingConfig": {
+    "destination": "https://www.gstatic.com/generate_204",
+    "interval": "10s",
+    "sampling": 2,
+    "timeout": "5s"
+   }
+  }
+ },
+ {
+  "dns": {
+   "servers": [
+    "https://1.1.1.1/dns-query",
+    "https://8.8.8.8/dns-query"
+   ],
+   "queryStrategy": "UseIPv4"
+  },
+  "log": {
+   "loglevel": "warning"
+  },
+  "routing": {
+   "domainStrategy": "IPIfNonMatch",
+   "rules": [
+    {
+     "type": "field",
+     "ip": [
+      "geoip:private"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "network": "tcp,udp",
+     "balancerTag": "auto"
+    }
+   ],
+   "balancers": [
+    {
+     "tag": "auto",
+     "selector": [
+      "main"
+     ],
+     "strategy": {
+      "type": "leastLoad",
+      "settings": {
+       "expected": 1,
+       "maxRTT": "3s",
+       "costs": [
+        {
+         "match": "main",
+         "value": 1
+        }
+       ]
+      }
+     },
+     "fallbackTag": "backup"
+    }
+   ]
+  },
+  "inbounds": [
+   {
+    "tag": "socks",
+    "port": 10808,
+    "listen": "127.0.0.1",
+    "protocol": "socks",
+    "settings": {
+     "udp": true,
+     "auth": "noauth"
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   },
+   {
+    "tag": "http",
+    "port": 10809,
+    "listen": "127.0.0.1",
+    "protocol": "http",
+    "settings": {
+     "allowTransparent": false
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   }
+  ],
+  "outbounds": [
+   {
+    "tag": "main",
+    "protocol": "vless",
+    "settings": {
+     "vnext": [
+      {
+       "address": "demo12.example.com",
+       "port": 443,
+       "users": [
+        {
+         "id": "00000000-0000-4000-8000-000000000001",
+         "encryption": "none",
+         "flow": "xtls-rprx-vision"
+        }
+       ]
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "tcp",
+     "tcpSettings": {},
+     "security": "reality",
+     "realitySettings": {
+      "serverName": "demo12.example.com",
+      "publicKey": "nGq1m8lhf1E6yiEB4qBZr_rGlE0OZSWcwjmz7jdV1wg",
+      "shortId": "d94bc327ec4fda8c",
+      "fingerprint": "chrome"
+     }
+    }
+   },
+   {
+    "tag": "backup",
+    "protocol": "vless",
+    "settings": {
+     "vnext": [
+      {
+       "address": "demo13.example.com",
+       "port": 443,
+       "users": [
+        {
+         "id": "00000000-0000-4000-8000-000000000001",
+         "encryption": "none",
+         "flow": "xtls-rprx-vision"
+        }
+       ]
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "tcp",
+     "tcpSettings": {},
+     "security": "reality",
+     "realitySettings": {
+      "serverName": "demo13.example.com",
+      "publicKey": "Zo2oh2pTzwmeee_fs5znXystKE-30VQZUt47g46VD90",
+      "shortId": "b2150a95a83e6d2a",
+      "fingerprint": "chrome"
+     }
+    }
+   },
+   {
+    "tag": "direct",
+    "protocol": "freedom"
+   },
+   {
+    "tag": "block",
+    "protocol": "blackhole"
+   }
+  ],
+  "remarks": "🇷🇺 Россия",
+  "burstObservatory": {
+   "subjectSelector": [
+    "main"
+   ],
+   "pingConfig": {
+    "destination": "https://www.gstatic.com/generate_204",
+    "interval": "10s",
+    "sampling": 2,
+    "timeout": "5s"
+   }
+  }
+ },
+ {
+  "dns": {
+   "servers": [
+    "https://1.1.1.1/dns-query",
+    "https://8.8.8.8/dns-query"
+   ],
+   "queryStrategy": "UseIPv4"
+  },
+  "log": {
+   "loglevel": "warning"
+  },
+  "routing": {
+   "domainStrategy": "IPIfNonMatch",
+   "rules": [
+    {
+     "type": "field",
+     "protocol": [
+      "bittorrent"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "geosite:category-ads"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "geosite:private",
+      "geosite:category-ru"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "ip": [
+      "geoip:private",
+      "geoip:direct"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "network": "tcp,udp",
+     "outboundTag": "proxy"
+    }
+   ]
+  },
+  "inbounds": [
+   {
+    "tag": "socks",
+    "port": 10808,
+    "listen": "127.0.0.1",
+    "protocol": "socks",
+    "settings": {
+     "udp": true,
+     "auth": "noauth"
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   },
+   {
+    "tag": "http",
+    "port": 10809,
+    "listen": "127.0.0.1",
+    "protocol": "http",
+    "settings": {
+     "allowTransparent": false
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   }
+  ],
+  "outbounds": [
+   {
+    "tag": "proxy",
+    "protocol": "hysteria",
+    "settings": {
+     "address": "demo14.example.com",
+     "port": 443,
+     "version": 2
+    },
+    "streamSettings": {
+     "network": "hysteria",
+     "hysteriaSettings": {
+      "version": 2,
+      "auth": "00000000-0000-4000-8000-000000000001"
+     },
+     "security": "tls",
+     "tlsSettings": {
+      "serverName": "demo14.example.com",
+      "fingerprint": "chrome",
+      "alpn": [
+       "h3"
+      ]
+     }
+    }
+   },
+   {
+    "tag": "direct",
+    "protocol": "freedom"
+   },
+   {
+    "tag": "block",
+    "protocol": "blackhole"
+   }
+  ],
+  "remarks": "🇳🇴 Hysteria | Норвегия ⭐️"
+ },
+ {
+  "dns": {
+   "servers": [
+    "https://1.1.1.1/dns-query",
+    "https://8.8.8.8/dns-query"
+   ],
+   "queryStrategy": "UseIPv4"
+  },
+  "log": {
+   "loglevel": "warning"
+  },
+  "routing": {
+   "domainStrategy": "IPIfNonMatch",
+   "rules": [
+    {
+     "type": "field",
+     "ip": [
+      "geoip:private"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "network": "tcp,udp",
+     "outboundTag": "proxy"
+    }
+   ]
+  },
+  "inbounds": [
+   {
+    "tag": "socks",
+    "port": 10808,
+    "listen": "127.0.0.1",
+    "protocol": "socks",
+    "settings": {
+     "udp": true,
+     "auth": "noauth"
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   },
+   {
+    "tag": "http",
+    "port": 10809,
+    "listen": "127.0.0.1",
+    "protocol": "http",
+    "settings": {
+     "allowTransparent": false
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   }
+  ],
+  "outbounds": [
+   {
+    "tag": "proxy",
+    "protocol": "hysteria",
+    "settings": {
+     "address": "demo15.example.com",
+     "port": 443,
+     "version": 2
+    },
+    "streamSettings": {
+     "network": "hysteria",
+     "hysteriaSettings": {
+      "version": 2,
+      "auth": "00000000-0000-4000-8000-000000000001"
+     },
+     "security": "tls",
+     "tlsSettings": {
+      "serverName": "demo15.example.com",
+      "fingerprint": "chrome",
+      "alpn": [
+       "h3"
+      ]
+     }
+    }
+   },
+   {
+    "tag": "direct",
+    "protocol": "freedom"
+   },
+   {
+    "tag": "block",
+    "protocol": "blackhole"
+   }
+  ],
+  "remarks": "🇮🇪 Hysteria | Ирландия 🏴‍☠️"
+ },
+ {
+  "dns": {
+   "servers": [
+    "https://1.1.1.1/dns-query",
+    "https://8.8.8.8/dns-query"
+   ],
+   "queryStrategy": "UseIPv4"
+  },
+  "log": {
+   "loglevel": "warning"
+  },
+  "routing": {
+   "domainStrategy": "IPIfNonMatch",
+   "rules": [
+    {
+     "type": "field",
+     "protocol": [
+      "bittorrent"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "geosite:category-ads"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "geosite:private",
+      "geosite:category-ru"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "ip": [
+      "geoip:private",
+      "geoip:direct"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "network": "tcp,udp",
+     "outboundTag": "proxy"
+    }
+   ]
+  },
+  "inbounds": [
+   {
+    "tag": "socks",
+    "port": 10808,
+    "listen": "127.0.0.1",
+    "protocol": "socks",
+    "settings": {
+     "udp": true,
+     "auth": "noauth"
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   },
+   {
+    "tag": "http",
+    "port": 10809,
+    "listen": "127.0.0.1",
+    "protocol": "http",
+    "settings": {
+     "allowTransparent": false
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   }
+  ],
+  "outbounds": [
+   {
+    "tag": "proxy",
+    "protocol": "vless",
+    "settings": {
+     "vnext": [
+      {
+       "address": "demo16.example.com",
+       "port": 443,
+       "users": [
+        {
+         "id": "00000000-0000-4000-8000-000000000001",
+         "encryption": "none",
+         "flow": "xtls-rprx-vision"
+        }
+       ]
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "tcp",
+     "tcpSettings": {},
+     "security": "reality",
+     "realitySettings": {
+      "serverName": "demo16.example.com",
+      "publicKey": "9PiIjbic0fBAfT1J7k2KYSiCa_xOtQKftl6miuczejY",
+      "shortId": "a1087fd84fd30ffb",
+      "fingerprint": "chrome"
+     }
+    }
+   },
+   {
+    "tag": "direct",
+    "protocol": "freedom"
+   },
+   {
+    "tag": "block",
+    "protocol": "blackhole"
+   }
+  ],
+  "remarks": "⬇️ Для моб. интернета ⬇️"
+ },
+ {
+  "dns": {
+   "servers": [
+    "https://1.1.1.1/dns-query",
+    "https://8.8.8.8/dns-query"
+   ],
+   "queryStrategy": "UseIPv4"
+  },
+  "log": {
+   "loglevel": "warning"
+  },
+  "routing": {
+   "domainStrategy": "IPIfNonMatch",
+   "rules": [
+    {
+     "type": "field",
+     "ip": [
+      "geoip:private"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "network": "tcp,udp",
+     "outboundTag": "proxy"
+    }
+   ]
+  },
+  "inbounds": [
+   {
+    "tag": "socks",
+    "port": 10808,
+    "listen": "127.0.0.1",
+    "protocol": "socks",
+    "settings": {
+     "udp": true,
+     "auth": "noauth"
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   },
+   {
+    "tag": "http",
+    "port": 10809,
+    "listen": "127.0.0.1",
+    "protocol": "http",
+    "settings": {
+     "allowTransparent": false
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   }
+  ],
+  "outbounds": [
+   {
+    "tag": "proxy",
+    "protocol": "vless",
+    "settings": {
+     "vnext": [
+      {
+       "address": "demo17.example.com",
+       "port": 443,
+       "users": [
+        {
+         "id": "00000000-0000-4000-8000-000000000001",
+         "encryption": "none",
+         "flow": "xtls-rprx-vision"
+        }
+       ]
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "tcp",
+     "tcpSettings": {},
+     "security": "reality",
+     "realitySettings": {
+      "serverName": "demo17.example.com",
+      "publicKey": "PT_FTKoc2iVx_ima_crZ72zn10DfMue9Jm49MOdFiqk",
+      "shortId": "818a40e5616fe954",
+      "fingerprint": "chrome"
+     }
+    }
+   },
+   {
+    "tag": "direct",
+    "protocol": "freedom"
+   },
+   {
+    "tag": "block",
+    "protocol": "blackhole"
+   }
+  ],
+  "remarks": "🇳🇴 LTE №1 | Норвегия"
+ },
+ {
+  "dns": {
+   "servers": [
+    "https://1.1.1.1/dns-query",
+    "https://8.8.8.8/dns-query"
+   ],
+   "queryStrategy": "UseIPv4"
+  },
+  "log": {
+   "loglevel": "warning"
+  },
+  "routing": {
+   "domainStrategy": "IPIfNonMatch",
+   "rules": [
+    {
+     "type": "field",
+     "ip": [
+      "geoip:private"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "network": "tcp,udp",
+     "outboundTag": "proxy"
+    }
+   ]
+  },
+  "inbounds": [
+   {
+    "tag": "socks",
+    "port": 10808,
+    "listen": "127.0.0.1",
+    "protocol": "socks",
+    "settings": {
+     "udp": true,
+     "auth": "noauth"
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": false,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   },
+   {
+    "tag": "http",
+    "port": 10809,
+    "listen": "127.0.0.1",
+    "protocol": "http",
+    "settings": {
+     "allowTransparent": false
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": false,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   }
+  ],
+  "outbounds": [
+   {
+    "tag": "proxy",
+    "protocol": "vless",
+    "settings": {
+     "vnext": [
+      {
+       "address": "demo18.example.com",
+       "port": 443,
+       "users": [
+        {
+         "id": "00000000-0000-4000-8000-000000000001",
+         "encryption": "none"
+        }
+       ]
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "xhttp",
+     "xhttpSettings": {
+      "mode": "auto",
+      "host": "demo18.example.com",
+      "path": "/demo"
+     },
+     "security": "reality",
+     "realitySettings": {
+      "serverName": "demo18.example.com",
+      "publicKey": "38bnqNbTazIMfUPKP6wPh9EzgouiPFGsEM6pSVDAFeE",
+      "shortId": "1588c2f8fe1302bb",
+      "fingerprint": "chrome"
+     }
+    }
+   },
+   {
+    "tag": "direct",
+    "protocol": "freedom"
+   },
+   {
+    "tag": "block",
+    "protocol": "blackhole"
+   }
+  ],
+  "remarks": "🇳🇴 LTE №2 | Норвегия"
+ },
+ {
+  "dns": {
+   "servers": [
+    "https://1.1.1.1/dns-query",
+    "https://8.8.8.8/dns-query"
+   ],
+   "queryStrategy": "UseIPv4"
+  },
+  "log": {
+   "loglevel": "warning"
+  },
+  "routing": {
+   "domainStrategy": "IPIfNonMatch",
+   "rules": [
+    {
+     "type": "field",
+     "ip": [
+      "geoip:private"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "network": "tcp,udp",
+     "outboundTag": "proxy"
+    }
+   ]
+  },
+  "inbounds": [
+   {
+    "tag": "socks",
+    "port": 10808,
+    "listen": "127.0.0.1",
+    "protocol": "socks",
+    "settings": {
+     "udp": true,
+     "auth": "noauth"
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   },
+   {
+    "tag": "http",
+    "port": 10809,
+    "listen": "127.0.0.1",
+    "protocol": "http",
+    "settings": {
+     "allowTransparent": false
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   }
+  ],
+  "outbounds": [
+   {
+    "tag": "proxy",
+    "protocol": "vless",
+    "settings": {
+     "vnext": [
+      {
+       "address": "demo19.example.com",
+       "port": 443,
+       "users": [
+        {
+         "id": "00000000-0000-4000-8000-000000000001",
+         "encryption": "none",
+         "flow": "xtls-rprx-vision"
+        }
+       ]
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "tcp",
+     "tcpSettings": {},
+     "security": "reality",
+     "realitySettings": {
+      "serverName": "demo19.example.com",
+      "publicKey": "ZgasCpSHTt9vUSsATvo54KrFJbHrStGTuec3943yn8s",
+      "shortId": "cd83c3ab4c543047",
+      "fingerprint": "chrome"
+     }
+    }
+   },
+   {
+    "tag": "direct",
+    "protocol": "freedom"
+   },
+   {
+    "tag": "block",
+    "protocol": "blackhole"
+   }
+  ],
+  "remarks": "🇷🇺 LTE №1 | Россия"
+ },
+ {
+  "dns": {
+   "servers": [
+    "https://1.1.1.1/dns-query",
+    "https://8.8.8.8/dns-query"
+   ],
+   "queryStrategy": "UseIPv4"
+  },
+  "log": {
+   "loglevel": "warning"
+  },
+  "routing": {
+   "domainStrategy": "IPIfNonMatch",
+   "rules": [
+    {
+     "type": "field",
+     "protocol": [
+      "bittorrent"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "geosite:category-ads"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "geosite:private",
+      "geosite:category-ru"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "ip": [
+      "geoip:private",
+      "geoip:direct"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "network": "tcp,udp",
+     "outboundTag": "proxy"
+    }
+   ]
+  },
+  "inbounds": [
+   {
+    "tag": "socks",
+    "port": 10808,
+    "listen": "127.0.0.1",
+    "protocol": "socks",
+    "settings": {
+     "udp": true,
+     "auth": "noauth"
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   },
+   {
+    "tag": "http",
+    "port": 10809,
+    "listen": "127.0.0.1",
+    "protocol": "http",
+    "settings": {
+     "allowTransparent": false
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   }
+  ],
+  "outbounds": [
+   {
+    "tag": "proxy",
+    "protocol": "trojan",
+    "settings": {
+     "servers": [
+      {
+       "address": "demo20.example.com",
+       "port": 443,
+       "password": "00000000-0000-4000-8000-000000000001"
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "ws",
+     "wsSettings": {
+      "path": "/demo",
+      "host": "demo20.example.com",
+      "headers": {}
+     },
+     "security": "tls",
+     "tlsSettings": {
+      "serverName": "demo20.example.com",
+      "fingerprint": "chrome",
+      "alpn": [
+       "http/1.1"
+      ]
+     }
+    }
+   },
+   {
+    "tag": "direct",
+    "protocol": "freedom"
+   },
+   {
+    "tag": "block",
+    "protocol": "blackhole"
+   }
+  ],
+  "remarks": "⬇️ Резервные локации ⬇️"
+ },
+ {
+  "dns": {
+   "servers": [
+    "https://1.1.1.1/dns-query",
+    "https://8.8.8.8/dns-query"
+   ],
+   "queryStrategy": "UseIPv4"
+  },
+  "log": {
+   "loglevel": "warning"
+  },
+  "routing": {
+   "domainStrategy": "IPIfNonMatch",
+   "rules": [
+    {
+     "type": "field",
+     "protocol": [
+      "bittorrent"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "geosite:category-ads"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "geosite:private",
+      "geosite:category-ru"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "ip": [
+      "geoip:private",
+      "geoip:direct"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "network": "tcp,udp",
+     "outboundTag": "proxy"
+    }
+   ]
+  },
+  "inbounds": [
+   {
+    "tag": "socks",
+    "port": 10808,
+    "listen": "127.0.0.1",
+    "protocol": "socks",
+    "settings": {
+     "udp": true,
+     "auth": "noauth"
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   },
+   {
+    "tag": "http",
+    "port": 10809,
+    "listen": "127.0.0.1",
+    "protocol": "http",
+    "settings": {
+     "allowTransparent": false
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   }
+  ],
+  "outbounds": [
+   {
+    "tag": "proxy",
+    "protocol": "trojan",
+    "settings": {
+     "servers": [
+      {
+       "address": "demo21.example.com",
+       "port": 443,
+       "password": "00000000-0000-4000-8000-000000000001"
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "tcp",
+     "tcpSettings": {},
+     "security": "tls",
+     "tlsSettings": {
+      "serverName": "demo21.example.com",
+      "fingerprint": "chrome",
+      "alpn": [
+       "h2",
+       "http/1.1"
+      ]
+     }
+    }
+   },
+   {
+    "tag": "direct",
+    "protocol": "freedom"
+   },
+   {
+    "tag": "block",
+    "protocol": "blackhole"
+   }
+  ],
+  "remarks": "🇵🇹 Португалия | TLS"
+ },
+ {
+  "dns": {
+   "servers": [
+    "https://1.1.1.1/dns-query",
+    "https://8.8.8.8/dns-query"
+   ],
+   "queryStrategy": "UseIPv4"
+  },
+  "log": {
+   "loglevel": "warning"
+  },
+  "routing": {
+   "domainStrategy": "IPIfNonMatch",
+   "rules": [
+    {
+     "type": "field",
+     "protocol": [
+      "bittorrent"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "geosite:category-ads"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "geosite:private",
+      "geosite:category-ru"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "ip": [
+      "geoip:private",
+      "geoip:direct"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "network": "tcp,udp",
+     "outboundTag": "proxy"
+    }
+   ]
+  },
+  "inbounds": [
+   {
+    "tag": "socks",
+    "port": 10808,
+    "listen": "127.0.0.1",
+    "protocol": "socks",
+    "settings": {
+     "udp": true,
+     "auth": "noauth"
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   },
+   {
+    "tag": "http",
+    "port": 10809,
+    "listen": "127.0.0.1",
+    "protocol": "http",
+    "settings": {
+     "allowTransparent": false
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   }
+  ],
+  "outbounds": [
+   {
+    "tag": "proxy",
+    "protocol": "trojan",
+    "settings": {
+     "servers": [
+      {
+       "address": "demo22.example.com",
+       "port": 443,
+       "password": "00000000-0000-4000-8000-000000000001"
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "ws",
+     "wsSettings": {
+      "path": "/demo",
+      "host": "demo22.example.com",
+      "headers": {}
+     },
+     "security": "tls",
+     "tlsSettings": {
+      "serverName": "demo22.example.com",
+      "fingerprint": "chrome",
+      "alpn": [
+       "http/1.1"
+      ]
+     }
+    }
+   },
+   {
+    "tag": "direct",
+    "protocol": "freedom"
+   },
+   {
+    "tag": "block",
+    "protocol": "blackhole"
+   }
+  ],
+  "remarks": "🇵🇹 Португалия | WS"
+ },
+ {
+  "dns": {
+   "servers": [
+    "https://1.1.1.1/dns-query",
+    "https://8.8.8.8/dns-query"
+   ],
+   "queryStrategy": "UseIPv4"
+  },
+  "log": {
+   "loglevel": "warning"
+  },
+  "routing": {
+   "domainStrategy": "IPIfNonMatch",
+   "rules": [
+    {
+     "type": "field",
+     "protocol": [
+      "bittorrent"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "geosite:category-ads"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "geosite:private",
+      "geosite:category-ru"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "ip": [
+      "geoip:private",
+      "geoip:direct"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "network": "tcp,udp",
+     "outboundTag": "proxy"
+    }
+   ]
+  },
+  "inbounds": [
+   {
+    "tag": "socks",
+    "port": 10808,
+    "listen": "127.0.0.1",
+    "protocol": "socks",
+    "settings": {
+     "udp": true,
+     "auth": "noauth"
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   },
+   {
+    "tag": "http",
+    "port": 10809,
+    "listen": "127.0.0.1",
+    "protocol": "http",
+    "settings": {
+     "allowTransparent": false
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   }
+  ],
+  "outbounds": [
+   {
+    "tag": "proxy",
+    "protocol": "trojan",
+    "settings": {
+     "servers": [
+      {
+       "address": "demo23.example.com",
+       "port": 443,
+       "password": "00000000-0000-4000-8000-000000000001"
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "tcp",
+     "tcpSettings": {},
+     "security": "tls",
+     "tlsSettings": {
+      "serverName": "demo23.example.com",
+      "fingerprint": "chrome",
+      "alpn": [
+       "h2",
+       "http/1.1"
+      ]
+     },
+     "finalmask": {
+      "tcp": [
+       {
+        "type": "fragment",
+        "settings": {
+         "packets": "tlshello",
+         "lengths": [
+          "100-200"
+         ],
+         "delays": [
+          "10-20"
+         ]
+        }
+       }
+      ]
+     }
+    }
+   },
+   {
+    "tag": "direct",
+    "protocol": "freedom"
+   },
+   {
+    "tag": "block",
+    "protocol": "blackhole"
+   }
+  ],
+  "remarks": "🇵🇹 Португалия | FinalMask"
+ },
+ {
+  "dns": {
+   "servers": [
+    "https://1.1.1.1/dns-query",
+    "https://8.8.8.8/dns-query"
+   ],
+   "queryStrategy": "UseIPv4"
+  },
+  "log": {
+   "loglevel": "warning"
+  },
+  "routing": {
+   "domainStrategy": "IPIfNonMatch",
+   "rules": [
+    {
+     "type": "field",
+     "protocol": [
+      "bittorrent"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "geosite:category-ads"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "geosite:private",
+      "geosite:category-ru"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "ip": [
+      "geoip:private",
+      "geoip:direct"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "network": "tcp,udp",
+     "outboundTag": "proxy"
+    }
+   ]
+  },
+  "inbounds": [
+   {
+    "tag": "socks",
+    "port": 10808,
+    "listen": "127.0.0.1",
+    "protocol": "socks",
+    "settings": {
+     "udp": true,
+     "auth": "noauth"
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   },
+   {
+    "tag": "http",
+    "port": 10809,
+    "listen": "127.0.0.1",
+    "protocol": "http",
+    "settings": {
+     "allowTransparent": false
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   }
+  ],
+  "outbounds": [
+   {
+    "tag": "proxy",
+    "protocol": "vless",
+    "settings": {
+     "vnext": [
+      {
+       "address": "demo24.example.com",
+       "port": 443,
+       "users": [
+        {
+         "id": "00000000-0000-4000-8000-000000000001",
+         "encryption": "none"
+        }
+       ]
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "xhttp",
+     "xhttpSettings": {
+      "mode": "auto",
+      "host": "demo24.example.com",
+      "path": "/demo"
+     },
+     "security": "tls",
+     "tlsSettings": {
+      "serverName": "demo24.example.com",
+      "fingerprint": "chrome",
+      "alpn": [
+       "h2"
+      ]
+     }
+    }
+   },
+   {
+    "tag": "direct",
+    "protocol": "freedom"
+   },
+   {
+    "tag": "block",
+    "protocol": "blackhole"
+   }
+  ],
+  "remarks": "🇵🇹 Португалия | XHTTP"
+ },
+ {
+  "dns": {
+   "servers": [
+    "https://1.1.1.1/dns-query",
+    "https://8.8.8.8/dns-query"
+   ],
+   "queryStrategy": "UseIPv4"
+  },
+  "log": {
+   "loglevel": "warning"
+  },
+  "routing": {
+   "domainStrategy": "IPIfNonMatch",
+   "rules": [
+    {
+     "type": "field",
+     "protocol": [
+      "bittorrent"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "geosite:category-ads"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "geosite:private",
+      "geosite:category-ru"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "ip": [
+      "geoip:private",
+      "geoip:direct"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "network": "tcp,udp",
+     "outboundTag": "proxy"
+    }
+   ]
+  },
+  "inbounds": [
+   {
+    "tag": "socks",
+    "port": 10808,
+    "listen": "127.0.0.1",
+    "protocol": "socks",
+    "settings": {
+     "udp": true,
+     "auth": "noauth"
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   },
+   {
+    "tag": "http",
+    "port": 10809,
+    "listen": "127.0.0.1",
+    "protocol": "http",
+    "settings": {
+     "allowTransparent": false
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   }
+  ],
+  "outbounds": [
+   {
+    "tag": "proxy",
+    "protocol": "vless",
+    "settings": {
+     "vnext": [
+      {
+       "address": "demo25.example.com",
+       "port": 443,
+       "users": [
+        {
+         "id": "00000000-0000-4000-8000-000000000001",
+         "encryption": "none"
+        }
+       ]
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "grpc",
+     "grpcSettings": {
+      "serviceName": "demo",
+      "authority": "demo25.example.com",
+      "multiMode": false
+     },
+     "security": "tls",
+     "tlsSettings": {
+      "serverName": "demo25.example.com",
+      "fingerprint": "chrome",
+      "alpn": [
+       "h2"
+      ]
+     }
+    }
+   },
+   {
+    "tag": "direct",
+    "protocol": "freedom"
+   },
+   {
+    "tag": "block",
+    "protocol": "blackhole"
+   }
+  ],
+  "remarks": "🇵🇹 Португалия | GRPC"
+ },
+ {
+  "dns": {
+   "servers": [
+    "https://1.1.1.1/dns-query",
+    "https://8.8.8.8/dns-query"
+   ],
+   "queryStrategy": "UseIPv4"
+  },
+  "log": {
+   "loglevel": "warning"
+  },
+  "routing": {
+   "domainStrategy": "IPIfNonMatch",
+   "rules": [
+    {
+     "type": "field",
+     "protocol": [
+      "bittorrent"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "geosite:category-ads"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "geosite:private",
+      "geosite:category-ru"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "ip": [
+      "geoip:private",
+      "geoip:direct"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "network": "tcp,udp",
+     "outboundTag": "proxy"
+    }
+   ]
+  },
+  "inbounds": [
+   {
+    "tag": "socks",
+    "port": 10808,
+    "listen": "127.0.0.1",
+    "protocol": "socks",
+    "settings": {
+     "udp": true,
+     "auth": "noauth"
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   },
+   {
+    "tag": "http",
+    "port": 10809,
+    "listen": "127.0.0.1",
+    "protocol": "http",
+    "settings": {
+     "allowTransparent": false
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   }
+  ],
+  "outbounds": [
+   {
+    "tag": "proxy",
+    "protocol": "vless",
+    "settings": {
+     "vnext": [
+      {
+       "address": "demo26.example.com",
+       "port": 443,
+       "users": [
+        {
+         "id": "00000000-0000-4000-8000-000000000001",
+         "encryption": "none",
+         "flow": "xtls-rprx-vision"
+        }
+       ]
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "tcp",
+     "tcpSettings": {},
+     "security": "reality",
+     "realitySettings": {
+      "serverName": "demo26.example.com",
+      "publicKey": "JkA49xIPoKDQKazGdThJZoEw9ZDF3B-6FdBYV3IABcU",
+      "shortId": "026877698f7d45ee",
+      "fingerprint": "chrome"
+     }
+    }
+   },
+   {
+    "tag": "direct",
+    "protocol": "freedom"
+   },
+   {
+    "tag": "block",
+    "protocol": "blackhole"
+   }
+  ],
+  "remarks": "⬇️ Прочие локации ⬇️"
+ },
+ {
+  "dns": {
+   "servers": [
+    "https://1.1.1.1/dns-query",
+    "https://8.8.8.8/dns-query"
+   ],
+   "queryStrategy": "UseIPv4"
+  },
+  "log": {
+   "loglevel": "warning"
+  },
+  "routing": {
+   "domainStrategy": "IPIfNonMatch",
+   "rules": [
+    {
+     "type": "field",
+     "protocol": [
+      "bittorrent"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "geosite:category-ads"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "geosite:private",
+      "geosite:category-ru"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "ip": [
+      "geoip:private",
+      "geoip:direct"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "network": "tcp,udp",
+     "outboundTag": "proxy"
+    }
+   ]
+  },
+  "inbounds": [
+   {
+    "tag": "socks",
+    "port": 10808,
+    "listen": "127.0.0.1",
+    "protocol": "socks",
+    "settings": {
+     "udp": true,
+     "auth": "noauth"
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   },
+   {
+    "tag": "http",
+    "port": 10809,
+    "listen": "127.0.0.1",
+    "protocol": "http",
+    "settings": {
+     "allowTransparent": false
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   }
+  ],
+  "outbounds": [
+   {
+    "tag": "proxy",
+    "protocol": "vless",
+    "settings": {
+     "vnext": [
+      {
+       "address": "demo27.example.com",
+       "port": 443,
+       "users": [
+        {
+         "id": "00000000-0000-4000-8000-000000000001",
+         "encryption": "none",
+         "flow": "xtls-rprx-vision"
+        }
+       ]
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "tcp",
+     "tcpSettings": {},
+     "security": "reality",
+     "realitySettings": {
+      "serverName": "demo27.example.com",
+      "publicKey": "lMhdBP9elNvk5-ar9Y1WGeA0RK9mgFANXHO7tNKCYW0",
+      "shortId": "6c8e415828f8aa6c",
+      "fingerprint": "chrome"
+     }
+    }
+   },
+   {
+    "tag": "direct",
+    "protocol": "freedom"
+   },
+   {
+    "tag": "block",
+    "protocol": "blackhole"
+   }
+  ],
+  "remarks": "🇳🇿 Новая Зеландия"
+ },
+ {
+  "dns": {
+   "servers": [
+    "https://1.1.1.1/dns-query",
+    "https://8.8.8.8/dns-query"
+   ],
+   "queryStrategy": "UseIPv4"
+  },
+  "log": {
+   "loglevel": "warning"
+  },
+  "routing": {
+   "domainStrategy": "IPIfNonMatch",
+   "rules": [
+    {
+     "type": "field",
+     "protocol": [
+      "bittorrent"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "geosite:category-ads"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "geosite:private",
+      "geosite:category-ru"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "ip": [
+      "geoip:private",
+      "geoip:direct"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "network": "tcp,udp",
+     "balancerTag": "auto"
+    }
+   ],
+   "balancers": [
+    {
+     "tag": "auto",
+     "selector": [
+      "main"
+     ],
+     "strategy": {
+      "type": "leastLoad",
+      "settings": {
+       "expected": 1,
+       "maxRTT": "3s",
+       "costs": [
+        {
+         "match": "main",
+         "value": 1
+        }
+       ]
+      }
+     },
+     "fallbackTag": "backup"
+    }
+   ]
+  },
+  "inbounds": [
+   {
+    "tag": "socks",
+    "port": 10808,
+    "listen": "127.0.0.1",
+    "protocol": "socks",
+    "settings": {
+     "udp": true,
+     "auth": "noauth"
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   },
+   {
+    "tag": "http",
+    "port": 10809,
+    "listen": "127.0.0.1",
+    "protocol": "http",
+    "settings": {
+     "allowTransparent": false
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   }
+  ],
+  "outbounds": [
+   {
+    "tag": "main",
+    "protocol": "vless",
+    "settings": {
+     "vnext": [
+      {
+       "address": "demo28.example.com",
+       "port": 443,
+       "users": [
+        {
+         "id": "00000000-0000-4000-8000-000000000001",
+         "encryption": "none",
+         "flow": "xtls-rprx-vision"
+        }
+       ]
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "tcp",
+     "tcpSettings": {},
+     "security": "reality",
+     "realitySettings": {
+      "serverName": "demo28.example.com",
+      "publicKey": "DNA-gU7z7ICwThXbvilZU7dyXttK8hixDjgFTrAi9-c",
+      "shortId": "d81dac9693e332c0",
+      "fingerprint": "chrome"
+     }
+    }
+   },
+   {
+    "tag": "backup",
+    "protocol": "vless",
+    "settings": {
+     "vnext": [
+      {
+       "address": "demo29.example.com",
+       "port": 443,
+       "users": [
+        {
+         "id": "00000000-0000-4000-8000-000000000001",
+         "encryption": "none",
+         "flow": "xtls-rprx-vision"
+        }
+       ]
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "tcp",
+     "tcpSettings": {},
+     "security": "reality",
+     "realitySettings": {
+      "serverName": "demo29.example.com",
+      "publicKey": "L8FDbbcsbiVS_dUlRxSoM4BzOOM1Hmei-88bjRe1En8",
+      "shortId": "836fceabbae518d7",
+      "fingerprint": "chrome"
+     }
+    }
+   },
+   {
+    "tag": "direct",
+    "protocol": "freedom"
+   },
+   {
+    "tag": "block",
+    "protocol": "blackhole"
+   }
+  ],
+  "remarks": "🇺🇾 Уругвай ⭐️",
+  "burstObservatory": {
+   "subjectSelector": [
+    "main"
+   ],
+   "pingConfig": {
+    "destination": "https://www.gstatic.com/generate_204",
+    "interval": "10s",
+    "sampling": 2,
+    "timeout": "5s"
+   }
+  }
+ },
+ {
+  "dns": {
+   "servers": [
+    "https://1.1.1.1/dns-query",
+    "https://8.8.8.8/dns-query"
+   ],
+   "queryStrategy": "UseIPv4"
+  },
+  "log": {
+   "loglevel": "warning"
+  },
+  "routing": {
+   "domainStrategy": "IPIfNonMatch",
+   "rules": [
+    {
+     "type": "field",
+     "protocol": [
+      "bittorrent"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "geosite:category-ads"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "geosite:private",
+      "geosite:category-ru"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "ip": [
+      "geoip:private",
+      "geoip:direct"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "network": "tcp,udp",
+     "outboundTag": "proxy"
+    }
+   ]
+  },
+  "inbounds": [
+   {
+    "tag": "socks",
+    "port": 10808,
+    "listen": "127.0.0.1",
+    "protocol": "socks",
+    "settings": {
+     "udp": true,
+     "auth": "noauth"
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   },
+   {
+    "tag": "http",
+    "port": 10809,
+    "listen": "127.0.0.1",
+    "protocol": "http",
+    "settings": {
+     "allowTransparent": false
+    },
+    "sniffing": {
+     "enabled": true,
+     "routeOnly": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ]
+    }
+   }
+  ],
+  "outbounds": [
+   {
+    "tag": "proxy",
+    "protocol": "vless",
+    "settings": {
+     "vnext": [
+      {
+       "address": "demo30.example.com",
+       "port": 443,
+       "users": [
+        {
+         "id": "00000000-0000-4000-8000-000000000001",
+         "encryption": "none",
+         "flow": "xtls-rprx-vision"
+        }
+       ]
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "tcp",
+     "tcpSettings": {},
+     "security": "reality",
+     "realitySettings": {
+      "serverName": "demo30.example.com",
+      "publicKey": "iUYyQs1Od_R_Hq6Hg9B421rjj4EK1MP5CRDX1Mcy7Io",
+      "shortId": "9e57bebacbf0d3bd",
+      "fingerprint": "chrome"
+     }
+    }
+   },
+   {
+    "tag": "direct",
+    "protocol": "freedom"
+   },
+   {
+    "tag": "block",
+    "protocol": "blackhole"
+   }
+  ],
+  "remarks": "🇺🇾 Уругвай ⭐️ ^~2~^"
+ }
+]

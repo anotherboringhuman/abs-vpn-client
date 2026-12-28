@@ -1,0 +1,114 @@
+{
+  "name": "ABS VPN",
+  "applicationId": "top.absvpn.client",
+  "userAgent": "ABS-VPN/{version}",
+  "subscriptionHosts": ["page2.anotherboring.top"],
+  "oldSubscriptionHosts": [],
+  "updates": {
+    "publicKey": "AdG4m5stUuu90101nlXL1Gr2/0ej/vULLKSdM/uHCdQ=",
+    "places": [
+      "https://download.another.cool/app/app.json",
+      "https://www.absvpn.top/app/app.json",
+      "https://raw.githubusercontent.com/anotherboringhuman/app-config/main/app.json"
+    ],
+    "downloads": ["https://download.another.cool/app/"]
+  },
+  "links": {
+    "getKey": "https://t.me/abs_vpnbot",
+    "site": "https://absvpn.top",
+    "support": "https://t.me/abs_supportbot",
+    "privacy": "https://documents.another.cool/privacy",
+    "offer": "https://documents.another.cool/offer"
+  },
+  "bestLocation": { "match": "лучш", "ru": "Лучшая локация", "en": "Best location" },
+  "defaultSection": { "ru": "Все локации", "en": "All locations" },
+  "sections": [
+    { "id": "fast", "match": "^быстр", "ru": "Быстрые локации", "en": "Fast locations" },
+    { "id": "mobile", "match": "^для моб", "ru": "Для мобильного интернета", "en": "For mobile data" },
+    { "id": "backup", "match": "^резерв", "ru": "Резервные локации", "en": "Backup locations" },
+    { "id": "other", "match": "^проч", "ru": "Прочие локации", "en": "Other locations" }
+  ],
+  "markers": [
+    { "id": "gemini", "emoji": ["⭐"], "ru": "Работают Gemini и другие сервисы Google AI", "en": "Gemini and other Google AI services work" },
+    { "id": "torrent", "emoji": ["🏴‍☠"], "ru": "Можно скачивать и раздавать торренты", "en": "Torrents are allowed" }
+  ],
+  "routing": [
+    {
+      "id": "russia",
+      "word": "Россия",
+      "directSites": ["geosite:private"],
+      "directIp": ["geoip:private"],
+      "proxySites": [],
+      "proxyIp": [],
+      "blockSites": ["geosite:category-ads"],
+      "blockIp": [],
+      "blockTorrents": false
+    },
+    {
+      "id": "lte",
+      "word": "LTE",
+      "directSites": ["geosite:private", "geosite:whitelist"],
+      "directIp": ["geoip:private", "geoip:whitelist"],
+      "proxySites": ["domain:2ip.ru", "domain:2ip.io"],
+      "proxyIp": [],
+      "blockSites": ["geosite:torrent", "geosite:category-ads"],
+      "blockIp": [],
+      "blockTorrents": true
+    },
+    {
+      "id": "torrent",
+      "marker": "torrent",
+      "directSites": [
+        "geosite:private", "geosite:category-ru", "geosite:whitelist", "geosite:escapefromtarkov",
+        "domain:steamcontent.com", "geosite:twitch", "geosite:faceit"
+      ],
+      "directIp": ["geoip:private", "geoip:direct"],
+      "proxySites": [
+        "domain:2ip.ru", "domain:2ip.io", "geosite:google-play", "geosite:github", "geosite:twitch-ads",
+        "geosite:youtube", "geosite:telegram", "geosite:tiktok"
+      ],
+      "proxyIp": [],
+      "blockSites": ["geosite:category-ads"],
+      "blockIp": [],
+      "blockTorrents": false
+    },
+    {
+      "id": "regular",
+      "directSites": [
+        "geosite:private", "geosite:category-ru", "geosite:whitelist", "geosite:escapefromtarkov",
+        "domain:steamcontent.com", "geosite:twitch", "geosite:faceit"
+      ],
+      "directIp": ["geoip:private", "geoip:direct"],
+      "proxySites": [
+        "domain:2ip.ru", "domain:2ip.io", "geosite:google-play", "geosite:github", "geosite:twitch-ads",
+        "geosite:youtube", "geosite:telegram", "geosite:tiktok"
+      ],
+      "proxyIp": [],
+      "blockSites": ["geosite:torrent", "geosite:category-ads"],
+      "blockIp": [],
+      "blockTorrents": true
+    }
+  ],
+  "dns": {
+    "servers": [
+      {
+        "address": "https://77.88.8.8/dns-query",
+        "domains": [
+          "geosite:category-ru", "geosite:whitelist", "domain:ru", "domain:su", "domain:xn--p1ai", "domain:xn--p1acf",
+          "domain:xn--80adxhks", "domain:moscow", "domain:tatar"
+        ],
+        "skipFallback": true,
+        "timeoutMs": 1500
+      },
+      "https://1.1.1.1/dns-query",
+      "https://8.8.8.8/dns-query"
+    ],
+    "queryStrategy": "UseIPv4",
+    "enableParallelQuery": true
+  },
+  "geoAliases": {
+    "geoip:ru": "geoip:direct",
+    "geosite:epic-games": "geosite:epicgames"
+  },
+  "probe": { "url": "https://www.gstatic.com/generate_204", "timeoutSec": 5, "parallel": 5 }
+}

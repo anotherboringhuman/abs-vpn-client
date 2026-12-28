@@ -1,0 +1,20 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "bundle": {
+    "resources": {
+      "../core/geo/geoip.dat": "core/geoip.dat",
+      "../core/geo/geosite.dat": "core/geosite.dat",
+      "../core/bin/windows/xray.exe": "core/xray.exe",
+      "../core/bin/windows/wintun.dll": "core/wintun.dll",
+      "../core/bin/windows/LICENSE-Xray.txt": "core/LICENSE-Xray.txt",
+      "../core/bin/windows/LICENSE-Wintun.txt": "core/LICENSE-Wintun.txt"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "perMachine",
+        "languages": ["Russian", "English"],
+        "displayLanguageSelector": false
+      }
+    }
+  }
+}

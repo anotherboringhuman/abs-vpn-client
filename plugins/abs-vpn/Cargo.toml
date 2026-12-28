@@ -1,0 +1,57 @@
+[package]
+name = "tauri-plugin-abs-vpn"
+description = "Плагин VPN: на Android — Kotlin (Keystore, VpnService), на Windows — DPAPI, автозапуск и канал к службе"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+links = "tauri-plugin-abs-vpn"
+
+[dependencies]
+tauri.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+abs-core.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+abs-geo.workspace = true
+abs-probe.workspace = true
+base64 = "0.22"
+getrandom = "0.3"
+jni = "0.21"
+
+[target.'cfg(windows)'.dependencies]
+base64 = "0.22"
+png = "0.18"
+# Программы из меню «Пуск» отдаёт только COM. Версия та же, что у Tauri.
+windows = { version = "0.62", features = [
+  "Win32_Graphics_Gdi",
+  "Win32_System_Com",
+  "Win32_UI_Shell",
+  "Win32_UI_Shell_Common",
+] }
+# Списки игр магазинов — в реестре. Версия та же, что у плагинов Tauri.
+windows-registry = "0.6"
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Globalization",
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_Security",
+  "Win32_Security_Cryptography",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Pipes",
+  "Win32_System_Registry",
+  "Win32_System_Services",
+  "Win32_System_Threading",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+tauri-plugin = { workspace = true, features = ["build"] }
+
+[lints]
+workspace = true

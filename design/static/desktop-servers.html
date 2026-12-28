@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>ABS VPN — выбор сервера (ПК)</title>
+<link rel="stylesheet" href="../system/tokens.css">
+<link rel="stylesheet" href="../system/components.css">
+<style>
+body{margin:0}
+a{color:var(--ink)}a:hover{color:var(--ink)}
+.nav{display:flex;align-items:center;gap:var(--space-3);height:44px;padding:0 var(--space-3);border-radius:var(--radius-md);text-decoration:none;color:var(--ink-2)}
+.nav:hover{background:var(--surface-3);color:var(--ink)}
+.nav.is-on{background:var(--surface-2);color:var(--ink)}
+.ficon{display:inline-grid;place-items:center;flex-shrink:0;color:var(--ink-3)}
+.refresh{display:grid;place-items:center;width:40px;height:40px;padding:0;flex-shrink:0;border:0;border-radius:var(--radius-md);background:var(--surface-2);color:var(--ink);cursor:pointer}
+.refresh:hover{background:var(--surface-3)}
+.refresh:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.is-spin{animation:abs-spin .9s linear infinite}
+.pseg{width:8px;height:4px;border-radius:2px;background:var(--line-strong);opacity:.35}
+.pseg.on{background:var(--ink);opacity:1}
+@media (prefers-reduced-motion: reduce){.is-spin{animation-duration:2.4s}}
+</style>
+</head>
+<body>
+
+
+<div data-theme="light" style="width: 1000px; height: 720px; box-sizing: border-box; display: flex; background: var(--surface); color: var(--ink); font-family: var(--font-sans);">
+<aside style="width: 220px; flex-shrink: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-5) var(--space-4); border-right: 1px solid var(--line);">
+<div style="display: flex; align-items: center; gap: 10px; padding: 0 var(--space-3);">
+<svg width="31" height="30" viewBox="0 0 465 443" aria-hidden="true" style="flex-shrink: 0; color: var(--ink);">
+<path fill="currentColor" fill-rule="evenodd" d="M18 213 L11 301 L57 306 L0 390 L78 443 L165 314 L58 305 L113 220Z M354 0 L247 21 L115 218 L223 228 L167 312 L306 324 L290 233 L402 241 L420 333 L308 325 L327 424 L434 403 L420 333 L458 335 L465 247 L405 243 L401 240Z M273 153 L289 233 L224 229 L224 225Z">
+</path>
+</svg>
+<span style="font-family: var(--font-sans); font-size: 19px; line-height: 20px; font-weight: 800; letter-spacing: -0.02em; color: var(--ink); white-space: nowrap;">ABS VPN</span>
+</div>
+<nav aria-label="Разделы" style="display: flex; flex-direction: column; gap: var(--space-1);">
+<a href="desktop-home.html" class="nav body-strong">
+<svg class="abs-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6l7-3z">
+</path>
+</svg>Главная</a>
+<a href="desktop-servers.html" class="nav is-on body-strong" aria-current="page">
+<svg class="abs-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<circle cx="12" cy="12" r="9">
+</circle>
+<path d="M3 12h18">
+</path>
+<path d="M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z">
+</path>
+</svg>Серверы</a>
+<a href="desktop-settings.html" class="nav body-strong">
+<svg class="abs-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M4 7h10M18 7h2M4 17h4M12 17h8">
+</path>
+<circle cx="16" cy="7" r="2">
+</circle>
+<circle cx="10" cy="17" r="2">
+</circle>
+</svg>Настройки</a>
+</nav>
+<div style="margin-top: auto; display: flex; flex-direction: column; gap: var(--space-1); padding: 0 var(--space-3);">
+<a href="#" class="caption" style="color: var(--ink-2); text-decoration: underline; text-underline-offset: 2px; align-self: flex-start;">Поддержка</a>
+<span class="caption" style="color: var(--ink-3);">ABS VPN · версия [X.Y.Z]</span>
+</div>
+</aside>
+<main style="flex-grow: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; overflow-y: auto;">
+<div style="width: 420px; display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-6) 0;">
+<div style="display: flex; flex-direction: column; gap: var(--space-4);">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: var(--space-3);">
+<div style="display: flex; flex-direction: column; gap: 2px; min-width: 0;">
+<h1 class="title-1" style="margin: 0;">Серверы</h1>
+<span class="caption" style="color: var(--ink-3);">Подписка обновлена 12 мин назад</span>
+</div>
+<button type="button" class="refresh" aria-label="Обновить подписку" title="Обновить подписку">
+<span class="" style="display: grid; place-items: center; width: 20px; height: 20px;">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display: block;">
+<path d="M20 12a8 8 0 0 1-14.3 4.9">
+</path>
+<path d="M4 12a8 8 0 0 1 14.3-4.9">
+</path>
+<path d="M18.5 3.5v4h-4">
+</path>
+<path d="M5.5 20.5v-4h4">
+</path>
+</svg>
+</span>
+</button>
+</div>
+<div class="abs-field">
+<div class="abs-field__box">
+<input type="text" aria-label="Поиск страны" placeholder="Поиск страны" id="abs-f1" class="abs-field__input" value="" style="">
+</div>
+</div>
+</div>
+<section aria-labelledby="legend-title" style="display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); border-radius: var(--radius-lg); background: var(--surface-2);">
+<h2 id="legend-title" class="body-strong" style="margin: 0; color: var(--ink);">Что значат значки</h2>
+<div style="display: flex; align-items: center; gap: var(--space-3);">
+<span style="display: grid; place-items: center; width: 24px; height: 22px; flex-shrink: 0; color: var(--ink);">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="transform: translateY(0.83px);">
+<path d="M12 3c.8 4.6 3.4 7.2 8 8-4.6.8-7.2 3.4-8 8-.8-4.6-3.4-7.2-8-8 4.6-.8 7.2-3.4 8-8z">
+</path>
+</svg>
+</span>
+<span class="body" style="color: var(--ink);">Работают Gemini и другие сервисы Google AI</span>
+</div>
+<div style="display: flex; align-items: center; gap: var(--space-3);">
+<span style="display: grid; place-items: center; width: 24px; height: 22px; flex-shrink: 0; color: var(--ink);">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M8 4v16M4.5 16.5 8 20l3.5-3.5">
+</path>
+<path d="M16 20V4M12.5 7.5 16 4l3.5 3.5">
+</path>
+</svg>
+</span>
+<span class="body" style="color: var(--ink);">Можно скачивать и раздавать торренты</span>
+</div>
+</section>
+<section class="abs-group">
+<h2 class="abs-group__title label" style="margin: 0;">АВТОМАТИЧЕСКИ</h2>
+<div class="abs-group__body" role="radiogroup" aria-label="Автоматический выбор">
+<button type="button" class="abs-row abs-server is-selected" role="radio" aria-checked="true" aria-label="Лучшая локация, 31 мс" style="display: grid; grid-template-columns: 32px minmax(0, 1fr) auto 20px; column-gap: var(--space-3); align-items: center;">
+<span aria-hidden="true" style="width: 28px; height: 28px; border-radius: var(--radius-sm); background: var(--accent); color: var(--on-accent); display: grid; place-items: center; justify-self: center;">
+<svg class="abs-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M13 3L5 13.5h6L10 21l8-10.5h-6L13 3z">
+</path>
+</svg>
+</span>
+<span style="min-width: 0; display: flex; flex-direction: column; gap: 2px;">
+<span class="headline abs-row__title">Лучшая локация</span>
+</span>
+<span style="font-family: var(--font-mono); font-size: 13px; line-height: 18px; font-weight: 400; color: var(--ink-3); white-space: nowrap;">31 мс</span>
+<span class="abs-server__check">
+<svg class="abs-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M5 12.5l4.5 4.5L19 7.5">
+</path>
+</svg>
+</span>
+</button>
+</div>
+</section>
+<section class="abs-group">
+<h2 class="abs-group__title label" style="margin: 0;">ВСЕ ЛОКАЦИИ</h2>
+<div class="abs-group__body" role="radiogroup" aria-label="Все локации">
+
+<button type="button" class="abs-row abs-server" role="radio" aria-label="Нидерланды, VLESS, 24 мс, Gemini, торренты" style="display: grid; grid-template-columns: 32px minmax(0, 1fr) auto 20px; column-gap: var(--space-3); row-gap: 6px; align-items: center;">
+<img src="../../assets/flags/nl.svg" alt="" width="28" height="28" style="width: 28px; height: 28px; border-radius: var(--radius-sm); object-fit: cover; justify-self: center; grid-column: 1; grid-row: 1;">
+<span style="grid-column: 2; grid-row: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;">
+<span style="display: flex; align-items: center; gap: 2px; min-width: 0;">
+<span class="headline abs-row__title" style="margin-right: 4px;">Нидерланды</span>
+<span class="ficon" title="Работает Gemini">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M12 3c.8 4.6 3.4 7.2 8 8-4.6.8-7.2 3.4-8 8-.8-4.6-3.4-7.2-8-8 4.6-.8 7.2-3.4 8-8z">
+</path>
+</svg>
+</span>
+<span class="ficon" title="Можно скачивать и раздавать торренты">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="transform: translateY(-1px);">
+<path d="M8 4v16M4.5 16.5 8 20l3.5-3.5">
+</path>
+<path d="M16 20V4M12.5 7.5 16 4l3.5 3.5">
+</path>
+</svg>
+</span>
+</span>
+<span class="caption" style="color: var(--ink-2);">VLESS</span>
+</span>
+<span style="font-family: var(--font-mono); font-size: 13px; line-height: 18px; font-weight: 400; color: var(--ink-3); white-space: nowrap; align-self: center; grid-column: 3; grid-row: 1; ">24 мс</span>
+<span class="abs-server__check" style="align-self: center; grid-column: 4; grid-row: 1; ">
+</span>
+</button>
+
+<button type="button" class="abs-row abs-server" role="radio" aria-label="Германия, Hysteria 2, 31 мс, Gemini" style="display: grid; grid-template-columns: 32px minmax(0, 1fr) auto 20px; column-gap: var(--space-3); row-gap: 6px; align-items: center;">
+<img src="../../assets/flags/de.svg" alt="" width="28" height="28" style="width: 28px; height: 28px; border-radius: var(--radius-sm); object-fit: cover; justify-self: center; grid-column: 1; grid-row: 1;">
+<span style="grid-column: 2; grid-row: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;">
+<span style="display: flex; align-items: center; gap: 2px; min-width: 0;">
+<span class="headline abs-row__title" style="margin-right: 4px;">Германия</span>
+<span class="ficon" title="Работает Gemini">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M12 3c.8 4.6 3.4 7.2 8 8-4.6.8-7.2 3.4-8 8-.8-4.6-3.4-7.2-8-8 4.6-.8 7.2-3.4 8-8z">
+</path>
+</svg>
+</span>
+</span>
+<span class="caption" style="color: var(--ink-2);">Hysteria 2</span>
+</span>
+<span style="font-family: var(--font-mono); font-size: 13px; line-height: 18px; font-weight: 400; color: var(--ink-3); white-space: nowrap; align-self: center; grid-column: 3; grid-row: 1; ">31 мс</span>
+<span class="abs-server__check" style="align-self: center; grid-column: 4; grid-row: 1; ">
+</span>
+</button>
+
+<button type="button" class="abs-row abs-server" role="radio" aria-label="Финляндия, VLESS, 38 мс, Gemini, торренты" style="display: grid; grid-template-columns: 32px minmax(0, 1fr) auto 20px; column-gap: var(--space-3); row-gap: 6px; align-items: center;">
+<img src="../../assets/flags/fi.svg" alt="" width="28" height="28" style="width: 28px; height: 28px; border-radius: var(--radius-sm); object-fit: cover; justify-self: center; grid-column: 1; grid-row: 1;">
+<span style="grid-column: 2; grid-row: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;">
+<span style="display: flex; align-items: center; gap: 2px; min-width: 0;">
+<span class="headline abs-row__title" style="margin-right: 4px;">Финляндия</span>
+<span class="ficon" title="Работает Gemini">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M12 3c.8 4.6 3.4 7.2 8 8-4.6.8-7.2 3.4-8 8-.8-4.6-3.4-7.2-8-8 4.6-.8 7.2-3.4 8-8z">
+</path>
+</svg>
+</span>
+<span class="ficon" title="Можно скачивать и раздавать торренты">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="transform: translateY(-1px);">
+<path d="M8 4v16M4.5 16.5 8 20l3.5-3.5">
+</path>
+<path d="M16 20V4M12.5 7.5 16 4l3.5 3.5">
+</path>
+</svg>
+</span>
+</span>
+<span class="caption" style="color: var(--ink-2);">VLESS</span>
+</span>
+<span style="font-family: var(--font-mono); font-size: 13px; line-height: 18px; font-weight: 400; color: var(--ink-3); white-space: nowrap; align-self: center; grid-column: 3; grid-row: 1; ">38 мс</span>
+<span class="abs-server__check" style="align-self: center; grid-column: 4; grid-row: 1; ">
+</span>
+</button>
+
+<button type="button" class="abs-row abs-server" role="radio" aria-label="Польша, VLESS, 42 мс, торренты" style="display: grid; grid-template-columns: 32px minmax(0, 1fr) auto 20px; column-gap: var(--space-3); row-gap: 6px; align-items: center;">
+<img src="../../assets/flags/pl.svg" alt="" width="28" height="28" style="width: 28px; height: 28px; border-radius: var(--radius-sm); object-fit: cover; justify-self: center; grid-column: 1; grid-row: 1;">
+<span style="grid-column: 2; grid-row: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;">
+<span style="display: flex; align-items: center; gap: 2px; min-width: 0;">
+<span class="headline abs-row__title" style="margin-right: 4px;">Польша</span>
+<span class="ficon" title="Можно скачивать и раздавать торренты">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="transform: translateY(-1px);">
+<path d="M8 4v16M4.5 16.5 8 20l3.5-3.5">
+</path>
+<path d="M16 20V4M12.5 7.5 16 4l3.5 3.5">
+</path>
+</svg>
+</span>
+</span>
+<span class="caption" style="color: var(--ink-2);">VLESS</span>
+</span>
+<span style="font-family: var(--font-mono); font-size: 13px; line-height: 18px; font-weight: 400; color: var(--ink-3); white-space: nowrap; align-self: center; grid-column: 3; grid-row: 1; ">42 мс</span>
+<span class="abs-server__check" style="align-self: center; grid-column: 4; grid-row: 1; ">
+</span>
+</button>
+
+<button type="button" class="abs-row abs-server" role="radio" aria-label="Швеция, Hysteria 2, 45 мс, Gemini" style="display: grid; grid-template-columns: 32px minmax(0, 1fr) auto 20px; column-gap: var(--space-3); row-gap: 6px; align-items: center;">
+<img src="../../assets/flags/se.svg" alt="" width="28" height="28" style="width: 28px; height: 28px; border-radius: var(--radius-sm); object-fit: cover; justify-self: center; grid-column: 1; grid-row: 1;">
+<span style="grid-column: 2; grid-row: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;">
+<span style="display: flex; align-items: center; gap: 2px; min-width: 0;">
+<span class="headline abs-row__title" style="margin-right: 4px;">Швеция</span>
+<span class="ficon" title="Работает Gemini">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M12 3c.8 4.6 3.4 7.2 8 8-4.6.8-7.2 3.4-8 8-.8-4.6-3.4-7.2-8-8 4.6-.8 7.2-3.4 8-8z">
+</path>
+</svg>
+</span>
+</span>
+<span class="caption" style="color: var(--ink-2);">Hysteria 2</span>
+</span>
+<span style="font-family: var(--font-mono); font-size: 13px; line-height: 18px; font-weight: 400; color: var(--ink-3); white-space: nowrap; align-self: center; grid-column: 3; grid-row: 1; ">45 мс</span>
+<span class="abs-server__check" style="align-self: center; grid-column: 4; grid-row: 1; ">
+</span>
+</button>
+
+<button type="button" class="abs-row abs-server" role="radio" aria-label="Франция, VLESS, 52 мс, Gemini" style="display: grid; grid-template-columns: 32px minmax(0, 1fr) auto 20px; column-gap: var(--space-3); row-gap: 6px; align-items: center;">
+<img src="../../assets/flags/fr.svg" alt="" width="28" height="28" style="width: 28px; height: 28px; border-radius: var(--radius-sm); object-fit: cover; justify-self: center; grid-column: 1; grid-row: 1;">
+<span style="grid-column: 2; grid-row: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;">
+<span style="display: flex; align-items: center; gap: 2px; min-width: 0;">
+<span class="headline abs-row__title" style="margin-right: 4px;">Франция</span>
+<span class="ficon" title="Работает Gemini">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M12 3c.8 4.6 3.4 7.2 8 8-4.6.8-7.2 3.4-8 8-.8-4.6-3.4-7.2-8-8 4.6-.8 7.2-3.4 8-8z">
+</path>
+</svg>
+</span>
+</span>
+<span class="caption" style="color: var(--ink-2);">VLESS</span>
+</span>
+<span style="font-family: var(--font-mono); font-size: 13px; line-height: 18px; font-weight: 400; color: var(--ink-3); white-space: nowrap; align-self: center; grid-column: 3; grid-row: 1; ">52 мс</span>
+<span class="abs-server__check" style="align-self: center; grid-column: 4; grid-row: 1; ">
+</span>
+</button>
+
+<button type="button" class="abs-row abs-server" role="radio" aria-label="Великобритания, Hysteria 2, 58 мс, Gemini" style="display: grid; grid-template-columns: 32px minmax(0, 1fr) auto 20px; column-gap: var(--space-3); row-gap: 6px; align-items: center;">
+<img src="../../assets/flags/gb.svg" alt="" width="28" height="28" style="width: 28px; height: 28px; border-radius: var(--radius-sm); object-fit: cover; justify-self: center; grid-column: 1; grid-row: 1;">
+<span style="grid-column: 2; grid-row: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;">
+<span style="display: flex; align-items: center; gap: 2px; min-width: 0;">
+<span class="headline abs-row__title" style="margin-right: 4px;">Великобритания</span>
+<span class="ficon" title="Работает Gemini">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M12 3c.8 4.6 3.4 7.2 8 8-4.6.8-7.2 3.4-8 8-.8-4.6-3.4-7.2-8-8 4.6-.8 7.2-3.4 8-8z">
+</path>
+</svg>
+</span>
+</span>
+<span class="caption" style="color: var(--ink-2);">Hysteria 2</span>
+</span>
+<span style="font-family: var(--font-mono); font-size: 13px; line-height: 18px; font-weight: 400; color: var(--ink-3); white-space: nowrap; align-self: center; grid-column: 3; grid-row: 1; ">58 мс</span>
+<span class="abs-server__check" style="align-self: center; grid-column: 4; grid-row: 1; ">
+</span>
+</button>
+
+<button type="button" class="abs-row abs-server" role="radio" aria-label="Турция, VLESS, 67 мс, торренты" style="display: grid; grid-template-columns: 32px minmax(0, 1fr) auto 20px; column-gap: var(--space-3); row-gap: 6px; align-items: center;">
+<img src="../../assets/flags/tr.svg" alt="" width="28" height="28" style="width: 28px; height: 28px; border-radius: var(--radius-sm); object-fit: cover; justify-self: center; grid-column: 1; grid-row: 1;">
+<span style="grid-column: 2; grid-row: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;">
+<span style="display: flex; align-items: center; gap: 2px; min-width: 0;">
+<span class="headline abs-row__title" style="margin-right: 4px;">Турция</span>
+<span class="ficon" title="Можно скачивать и раздавать торренты">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="transform: translateY(-1px);">
+<path d="M8 4v16M4.5 16.5 8 20l3.5-3.5">
+</path>
+<path d="M16 20V4M12.5 7.5 16 4l3.5 3.5">
+</path>
+</svg>
+</span>
+</span>
+<span class="caption" style="color: var(--ink-2);">VLESS</span>
+</span>
+<span style="font-family: var(--font-mono); font-size: 13px; line-height: 18px; font-weight: 400; color: var(--ink-3); white-space: nowrap; align-self: center; grid-column: 3; grid-row: 1; ">67 мс</span>
+<span class="abs-server__check" style="align-self: center; grid-column: 4; grid-row: 1; ">
+</span>
+</button>
+
+<button type="button" class="abs-row abs-server" role="radio" aria-label="Казахстан, Hysteria 2, 89 мс" style="display: grid; grid-template-columns: 32px minmax(0, 1fr) auto 20px; column-gap: var(--space-3); row-gap: 6px; align-items: center;">
+<img src="../../assets/flags/kz.svg" alt="" width="28" height="28" style="width: 28px; height: 28px; border-radius: var(--radius-sm); object-fit: cover; justify-self: center; grid-column: 1; grid-row: 1;">
+<span style="grid-column: 2; grid-row: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;">
+<span style="display: flex; align-items: center; gap: 2px; min-width: 0;">
+<span class="headline abs-row__title" style="margin-right: 4px;">Казахстан</span>
+</span>
+<span class="caption" style="color: var(--ink-2);">Hysteria 2</span>
+</span>
+<span style="font-family: var(--font-mono); font-size: 13px; line-height: 18px; font-weight: 400; color: var(--ink-3); white-space: nowrap; align-self: center; grid-column: 3; grid-row: 1; ">89 мс</span>
+<span class="abs-server__check" style="align-self: center; grid-column: 4; grid-row: 1; ">
+</span>
+</button>
+
+<button type="button" class="abs-row abs-server" role="radio" aria-label="США, VLESS, 112 мс, Gemini, торренты" style="display: grid; grid-template-columns: 32px minmax(0, 1fr) auto 20px; column-gap: var(--space-3); row-gap: 6px; align-items: center;">
+<img src="../../assets/flags/us.svg" alt="" width="28" height="28" style="width: 28px; height: 28px; border-radius: var(--radius-sm); object-fit: cover; justify-self: center; grid-column: 1; grid-row: 1;">
+<span style="grid-column: 2; grid-row: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;">
+<span style="display: flex; align-items: center; gap: 2px; min-width: 0;">
+<span class="headline abs-row__title" style="margin-right: 4px;">США</span>
+<span class="ficon" title="Работает Gemini">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M12 3c.8 4.6 3.4 7.2 8 8-4.6.8-7.2 3.4-8 8-.8-4.6-3.4-7.2-8-8 4.6-.8 7.2-3.4 8-8z">
+</path>
+</svg>
+</span>
+<span class="ficon" title="Можно скачивать и раздавать торренты">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="transform: translateY(-1px);">
+<path d="M8 4v16M4.5 16.5 8 20l3.5-3.5">
+</path>
+<path d="M16 20V4M12.5 7.5 16 4l3.5 3.5">
+</path>
+</svg>
+</span>
+</span>
+<span class="caption" style="color: var(--ink-2);">VLESS</span>
+</span>
+<span style="font-family: var(--font-mono); font-size: 13px; line-height: 18px; font-weight: 400; color: var(--ink-3); white-space: nowrap; align-self: center; grid-column: 3; grid-row: 1; ">112 мс</span>
+<span class="abs-server__check" style="align-self: center; grid-column: 4; grid-row: 1; ">
+</span>
+</button>
+
+</div>
+
+</section>
+</div>
+</main>
+</div>
+
+</body>
+</html>

@@ -1,0 +1,53 @@
+{
+  "xray": {
+    "version": "26.12.22",
+    "release": "https://github.com/XTLS/Xray-core/releases/tag/v26.12.22",
+    "windows-x64": {
+      "url": "https://github.com/XTLS/Xray-core/releases/download/v26.12.22/Xray-windows-64.zip",
+      "sha256": "911102b2e68f91e38c44a54081657c25c586a1f4119a809b68e24c2e382a369d",
+      "files": { "xray.exe": "bin/windows/xray.exe", "wintun.dll": "bin/windows/wintun.dll", "LICENSE": "bin/windows/LICENSE-Xray.txt", "LICENSE-Wintun": "bin/windows/LICENSE-Wintun.txt" }
+    }
+  },
+  "libxray": {
+    "version": "26.12.22",
+    "release": "https://github.com/XTLS/libXray/releases/tag/v26.12.22",
+    "android": {
+      "url": "https://github.com/XTLS/libXray/releases/download/v26.12.22/libxray-android.zip",
+      "sha256": "7625550ef0fae72b5687caf4966bb85341fd0f040c70b51d1e3aadbaac300c00",
+      "files": { "libxray-android/libXray.aar": "bin/android/libXray.aar" }
+    },
+    "windows-x64": {
+      "url": "https://github.com/XTLS/libXray/releases/download/v26.12.22/libxray-windows-x64.zip",
+      "sha256": "67f8c14f3b6603e8fb592883f47fc1c4435f994fa5ffd13fa160d9967c693d11",
+      "files": { "libxray-windows-x64/libXray.dll": "bin/windows/libXray.dll", "libxray-windows-x64/libXray.h": "bin/windows/libXray.h" }
+    }
+  },
+  "build": {
+    "why": "отпечаток firefox — как у Firefox 158–162, в официальном ядре он от 148",
+    "until": "https://github.com/refraction-networking/utls/pull/427",
+    "mark": "cb0b20e-abs",
+    "go": {
+      "version": "1.27.5",
+      "url": "https://go.dev/dl/go1.27.5.windows-amd64.zip",
+      "sha256": "d32fac0b088b92c35df5c230fd5e8a71f3b68c5196c5c53dd349cbcb989e1847"
+    },
+    "mobile": "v0.0.0-20261210021432-8278c22f72ca",
+    "sources": {
+      "xray": { "repo": "https://github.com/XTLS/Xray-core", "commit": "cb0b20ee851d7fd68a903756b0c6ae3cd6486349" },
+      "libxray": { "repo": "https://github.com/XTLS/libXray", "commit": "6088b4e52f1e65f3e708c4db1ab9998d23fe2d2e" },
+      "utls": { "repo": "https://github.com/refraction-networking/utls", "commit": "a13c59ffe98bb01b2ca14143eb2e887664b1f138", "patch": "patches/utls-firefox-158.patch" }
+    },
+    "files": { "xray": "bin/windows/xray.exe", "libxray": "bin/android/libXray.aar" },
+    "sha256": "d22b92038308cc0b057f3e3b064f9693dbe06f82a1c705b7c921a5d91d452d94"
+  },
+  "geo": {
+    "geoip.dat": {
+      "url": "https://github.com/hydraponique/roscomvpn-geoip/releases/latest/download/geoip.dat",
+      "sha256url": "https://github.com/hydraponique/roscomvpn-geoip/releases/latest/download/geoip.dat.sha256"
+    },
+    "geosite.dat": {
+      "url": "https://github.com/anotherboringhuman/roscomvpn-geosite/releases/latest/download/geosite.dat",
+      "sha256url": "https://github.com/anotherboringhuman/roscomvpn-geosite/releases/latest/download/geosite.dat.sha256"
+    }
+  }
+}

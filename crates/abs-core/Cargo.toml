@@ -1,0 +1,21 @@
+[package]
+name = "abs-core"
+description = "Логика клиента без ОС: подписка, секции, метки, подготовка конфига, состояния"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+base64 = "0.22"
+percent-encoding = "2"
+regex = "1"
+# Проверка подписи Ed25519. Эта же версия ring уже нужна rustls.
+ring = "0.17"
+url = "2"
+
+[lints]
+workspace = true

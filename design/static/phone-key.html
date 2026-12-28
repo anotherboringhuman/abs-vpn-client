@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>ABS VPN — ввод ключа (телефон)</title>
+<link rel="stylesheet" href="../system/tokens.css">
+<link rel="stylesheet" href="../system/components.css">
+<style>
+body{margin:0}
+a{color:var(--ink)}a:hover{color:var(--ink-2)}
+</style>
+</head>
+<body>
+
+
+<div data-theme="light" style="width: 390px; height: 844px; box-sizing: border-box; position: relative; display: flex; flex-direction: column; padding: calc(32px + var(--space-6)) var(--space-4) calc(24px + var(--space-4)); background: var(--surface); color: var(--ink); font-family: var(--font-sans);">
+<svg width="67" height="64" viewBox="0 0 465 443" aria-hidden="true" style="flex-shrink: 0; color: var(--ink);">
+<path fill="currentColor" fill-rule="evenodd" d="M18 213 L11 301 L57 306 L0 390 L78 443 L165 314 L58 305 L113 220Z M354 0 L247 21 L115 218 L223 228 L167 312 L306 324 L290 233 L402 241 L420 333 L308 325 L327 424 L434 403 L420 333 L458 335 L465 247 L405 243 L401 240Z M273 153 L289 233 L224 229 L224 225Z">
+</path>
+</svg>
+<div style="display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--space-7);">
+<h1 class="display" style="margin: 0; color: var(--ink);">Вставьте ключ</h1>
+<p class="body" style="margin: 0; color: var(--ink-2);">Ключ нужен один раз. Дальше приложение подключается в одно касание.</p>
+</div>
+<div style="display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--space-6);">
+<div class="abs-field">
+<label class="body-strong abs-field__label" for="abs-f1">Ключ доступа</label>
+<div class="abs-field__box">
+<input type="text" placeholder="https://page2.anotherboring.top/…" id="abs-f1" class="abs-field__input is-mono" aria-describedby="abs-f1-d" value="" style="">
+</div>
+<div id="abs-f1-d" class="caption abs-field__desc">
+<span>Ссылка на подписку из бота или с сайта</span>
+</div>
+</div>
+<div style="display: flex;">
+<button type="button" class="abs-btn abs-btn--ghost abs-btn--sm">
+<svg class="abs-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="8" y="8" width="12" height="12" rx="2">
+</rect>
+<path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2">
+</path>
+</svg>
+<span>Вставить из буфера</span>
+</button>
+</div>
+</div>
+<div style="flex-grow: 1;">
+</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: var(--space-4);">
+<a href="phone-home.html" class="abs-btn abs-btn--primary abs-btn--block" style="text-decoration: none; box-sizing: border-box;">Продолжить</a>
+<a href="#" class="caption" style="color: var(--ink-2);">Где взять ключ?</a>
+</div>
+
+</div>
+
+</body>
+</html>

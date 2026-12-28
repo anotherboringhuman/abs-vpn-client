@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Скачанная новая версия: её читает окно установки Android. -->
+  <cache-path name="update" path="update/" />
+</paths>
