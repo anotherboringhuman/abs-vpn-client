@@ -91,7 +91,7 @@ npm run build:android
 
 ## Нашли уязвимость
 
-Напишите в [поддержку](https://t.me/abs_supportbot), а не в открытые Issues. Не присылайте свой ключ: он даёт доступ к вашей подписке.
+Напишите [мне в личку](https://t.me/anotherboringhuman), а не в открытые Issues.
 
 ## Лицензия
 
