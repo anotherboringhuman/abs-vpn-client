@@ -8,6 +8,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
@@ -28,6 +29,7 @@ import android.os.Messenger
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.Settings
 
 import java.net.HttpURLConnection
 import java.net.Inet4Address
@@ -357,8 +359,11 @@ class AbsVpnService : VpnService() {
             closeTun()
         }
         thread.quitSafely()
+        // VPN уже выключен — виджет это показывает, вместе с ошибкой, если она была.
+        val stopped = Live.status.state != TunnelState.OFF
         Live.status = Status()
         Live.onChange?.invoke()
+        if (stopped) Widgets.update(this, labels)
         super.onDestroy()
     }
 
@@ -398,7 +403,8 @@ class AbsVpnService : VpnService() {
         restoreChecked = true
         Store.markOff(this)
         val startId = lastStartId
-        emit(Event.Disconnect)
+        // Процесс остановила система, и VPN уже не работал: на виджете могло остаться «Подключено».
+        if (!emit(Event.Disconnect)) Widgets.update(this, labels)
         worker.post {
             teardown()
             main.post { if (generation.get() == gen) stopIdle(startId) }
@@ -480,6 +486,7 @@ class AbsVpnService : VpnService() {
             }
         }
         Live.onChange?.invoke()
+        Widgets.update(this, labels)
     }
 
     private fun readLockdown(): Boolean? =
@@ -586,7 +593,7 @@ class AbsVpnService : VpnService() {
         if (launch == null) return fail(gen, TunnelError.BROKEN, "сохранённое подключение не читается")
         this.launch = launch
         rules = Store.readApps(this)
-        if (tun != null && rules.on(packageName, ::uidOf) != split) outdated = true
+        if (tun != null && !split.fits(wantedSplit())) outdated = true
         Store.saveLabels(Store.prefs(this), launch.labels)
         main.post {
             labels = launch.labels
@@ -609,7 +616,7 @@ class AbsVpnService : VpnService() {
         }
         val hadTun = tun != null
         when (startCore(up, launch)) {
-            Start.OK -> if (probe(gen, launch.probeUrl, up.portal)) return ready(gen)
+            Start.OK -> if (probe(gen, launch.probeUrls, up.portal)) return ready(gen)
             Start.REJECTED -> return fail(gen, TunnelError.SERVER_DOWN, "ядро не приняло конфиг")
             Start.BROKEN -> return fail(gen, TunnelError.BROKEN, "ядро не запустилось")
             Start.FAILED -> Unit
@@ -668,12 +675,16 @@ class AbsVpnService : VpnService() {
         BootReceiver.unwatch(this)
     }
 
-    private fun closeTun() {
+    private fun closeQuietly(tun: ParcelFileDescriptor?) {
         try {
             tun?.close()
         } catch (e: Exception) {
             // Уже закрыт.
         }
+    }
+
+    private fun closeTun() {
+        closeQuietly(tun)
         tun = null
         split = Split.ALL
         outdated = false
@@ -698,6 +709,40 @@ class AbsVpnService : VpnService() {
         null
     }
 
+    /** Только для того, что пришло с телефоном: чужое приложение с именем службы сюда не пройдёт. */
+    private fun systemUidOf(name: String): Int? = try {
+        packageManager.getApplicationInfo(name, 0).takeIf { it.flags and ApplicationInfo.FLAG_SYSTEM != 0 }?.uid
+    } catch (e: PackageManager.NameNotFoundException) {
+        null
+    }
+
+    /** Кто должен идти мимо VPN сейчас: выбор человека и службы звонков. */
+    private fun wantedSplit(): Split {
+        val phone = packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)
+        return rules.on(packageName, Calls.on(phone, blocksOthers(), ::systemUidOf), ::uidOf)
+    }
+
+    /**
+     * Включено ли «Блокировать соединения без VPN». Пока туннеля нет, Android отвечает «нет», даже
+     * если она включена (проверено на Android 16): спрашивать нужно и после его создания.
+     * До Android 10 такого вопроса нет, но сама настройка читается.
+     */
+    private fun blocksOthers(): Boolean = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) isLockdownEnabled
+        else Settings.Secure.getInt(contentResolver, "always_on_vpn_lockdown", 0) == 1
+    } catch (e: Exception) {
+        false
+    }
+
+    /**
+     * Службы звонков стоят мимо VPN, а блокировка включена: без сети остались и они, и сама система.
+     * Их нужно вернуть в VPN. Мимо в этот миг никто не выйдет: блокировка уже действует.
+     *
+     * Обратного случая нет: блокировку выключили — туннель не трогаем, чтобы никто не вышел мимо
+     * VPN, пока Android его меняет. Звонки пойдут напрямую со следующего включения.
+     */
+    private fun callsCutOff(split: Split): Boolean = split.calls.isNotEmpty() && blocksOthers()
+
     /**
      * Открытый TUN; его нет или на нём прошлый выбор приложений (`outdated`) — создаёт новый.
      *
@@ -710,9 +755,19 @@ class AbsVpnService : VpnService() {
      */
     private fun openTun(): Boolean {
         if (tun != null && !outdated) return true
-        val now = rules.on(packageName, ::uidOf)
-        val fresh = establish(now, !twice) ?: return false
+        var now = wantedSplit()
+        var fresh = establish(now, !twice) ?: return false
         twice = !twice
+        if (callsCutOff(now)) {
+            // Не вышло — останется первый, и сторож ядра попробует ещё раз.
+            val inside = wantedSplit()
+            establish(inside, !twice)?.let {
+                twice = !twice
+                closeQuietly(fresh)
+                fresh = it
+                now = inside
+            }
+        }
         if (tun != null) {
             // Ядро читало прежний туннель.
             stopCore()
@@ -721,6 +776,7 @@ class AbsVpnService : VpnService() {
         tun = fresh
         split = now
         if (!now.all) Journal.write("приложения: ${now.mode} ${now.apps.size}")
+        if (!now.only) Journal.write(if (now.calls.isEmpty()) "звонки: внутри VPN" else "звонки: мимо VPN")
         return true
     }
 
@@ -733,8 +789,8 @@ class AbsVpnService : VpnService() {
     private fun onAppsChanged(chosen: Boolean) {
         if (tun == null || Live.status.state == TunnelState.OFF) return
         rules = Store.readApps(this)
-        val now = rules.on(packageName, ::uidOf)
-        if (now == split) {
+        val now = wantedSplit()
+        if (split.fits(now)) {
             outdated = false
             return
         }
@@ -851,13 +907,15 @@ class AbsVpnService : VpnService() {
      * Настоящий запрос через туннель: имя разрешается DNS туннеля, ответ должен быть 204.
      * Соединение привязано к сети VPN, поэтому мимо туннеля оно пройти не может.
      *
-     * Запросы идут внахлёст ([Race]); «Отмену» замечаем сразу, не дожидаясь ответа сервера.
+     * Сайтов два, засчитываем любой ([Turns]). Запросы идут внахлёст ([Race]); «Отмену» замечаем
+     * сразу, не дожидаясь ответа сервера.
      */
-    private fun probe(gen: Int, url: String, portal: Boolean): Boolean {
+    private fun probe(gen: Int, urls: List<String>, portal: Boolean): Boolean {
         val begun = SystemClock.elapsedRealtime()
         val deadline = begun + if (portal) PROBE_PORTAL_MS else PROBE_TOTAL_MS
+        val turns = Turns(urls)
         val race = Race(PROBE_AGAIN_MS, PROBE_PAUSE_MS, PROBE_TRY_MS, PROBE_LIMIT) {
-            vpnNetwork()?.let { request(it, url) } ?: false
+            vpnNetwork()?.let { request(it, turns.next()) } ?: false
         }
         while (!stale(gen)) {
             val now = SystemClock.elapsedRealtime()
@@ -893,6 +951,11 @@ class AbsVpnService : VpnService() {
         main.post {
             checkLockdown()
             if (!stale(gen)) geo.tick()
+        }
+        // Блокировку включили при работающем VPN. Туннель сменился — дальше следит новое подключение.
+        if (callsCutOff(split)) {
+            onAppsChanged(chosen = true)
+            if (stale(gen) || id != watchId || Live.status.state != TunnelState.ON) return
         }
         // Один неудачный ответ — ещё не падение: вызов мог не пройти по другой причине.
         deadChecks = if (Xray.running()) 0 else deadChecks + 1
@@ -952,7 +1015,7 @@ class AbsVpnService : VpnService() {
         waiting = false
         if (!up.portal) emit(Event.Waiting(null), gen)
         when (startCore(up, launch)) {
-            Start.OK -> if (probe(gen, launch.probeUrl, up.portal)) return ready(gen)
+            Start.OK -> if (probe(gen, launch.probeUrls, up.portal)) return ready(gen)
             // Конфиг, который раньше работал, ядро больше не принимает (после обновления
             // приложения другие геобазы): само это не пройдёт, нужен новый запуск из приложения.
             Start.REJECTED -> return fail(gen, TunnelError.SERVER_DOWN, "ядро не приняло конфиг")

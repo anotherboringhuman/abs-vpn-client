@@ -4,7 +4,7 @@ import { config } from '../config';
 import { useI18n } from '../i18n';
 import type { Platform } from '../platform';
 import type { ServerView } from '../components/ServerRow';
-import type { Latency, Server, Snapshot } from '../vpn/types';
+import type { Latency, Server, Snapshot, Theme } from '../vpn/types';
 import { protocolName, serverName } from './format';
 
 export interface Layout {
@@ -17,6 +17,27 @@ export const LayoutContext = createContext<Layout>({ kind: 'desktop', platform: 
 
 export function useLayout(): Layout {
   return useContext(LayoutContext);
+}
+
+function useMedia(query: string): boolean {
+  const [on, setOn] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const onChange = () => {
+      setOn(mq.matches);
+    };
+    mq.addEventListener('change', onChange);
+    return () => {
+      mq.removeEventListener('change', onChange);
+    };
+  }, [query]);
+  return on;
+}
+
+/** Тема, которая сейчас на экране: «Системная» — светлая или тёмная. */
+export function useResolvedTheme(theme: Theme): 'light' | 'dark' {
+  const dark = useMedia('(prefers-color-scheme: dark)');
+  return theme === 'system' ? (dark ? 'dark' : 'light') : theme;
 }
 
 /** Текущее время, обновляется раз в `everyMs`. */
@@ -36,19 +57,7 @@ export function useNow(everyMs: number, active = true): number {
 
 /** Ширина окна: телефонный вид, когда окно уже 640px. */
 export function useNarrow(): boolean {
-  const query = '(max-width: 639px)';
-  const [narrow, setNarrow] = useState(() => window.matchMedia(query).matches);
-  useEffect(() => {
-    const mq = window.matchMedia(query);
-    const onChange = () => {
-      setNarrow(mq.matches);
-    };
-    mq.addEventListener('change', onChange);
-    return () => {
-      mq.removeEventListener('change', onChange);
-    };
-  }, []);
-  return narrow;
+  return useMedia('(max-width: 639px)');
 }
 
 /** Строка сервера для показа: название на языке интерфейса, протокол, задержка. */

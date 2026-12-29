@@ -7,16 +7,21 @@ import { Notice } from '../components/Controls';
 import { Icon } from '../components/Icon';
 import { ListGroup } from '../components/Lists';
 import { Brand } from '../components/Logo';
+import { RefreshButton } from '../components/RefreshButton';
 import { ServerLink } from '../components/ServerRow';
 import { config } from '../config';
+import { cx } from '../components/cx';
 import { useI18n, type MessageKey } from '../i18n';
 import { openUrl } from '../platform';
+import { serversOnHome } from '../state/appearance';
 import { appsText, chosenApps } from '../state/apps';
-import { daysLeft, formatDate, formatTimer } from '../state/format';
+import { daysLeft, formatAgo, formatDate, formatTimer } from '../state/format';
 import { selectedServer, useLayout, useNow, useServerView } from '../state/hooks';
 import { useRouter } from '../state/router';
+import { isShown } from '../state/servers';
 import { useClient, useSnapshot } from '../vpn/context';
 import type { Snapshot, VpnErrorCode } from '../vpn/types';
+import { HomeServers } from './ServersScreen';
 
 /**
  * Ошибка на главной: сначала ошибка подключения, потом лимит устройств или трафика, потом закончившаяся
@@ -70,7 +75,7 @@ function ErrorNotice({ code, snap }: { code: VpnErrorCode; snap: Snapshot }): Re
       <Button variant="secondary" size="sm" onClick={() => { client.signIn(); }}>
         {t('home.action.signIn')}
       </Button>
-    ) : code === 'serverDown' ? (
+    ) : code === 'serverDown' && !serversOnHome(snap.settings, layout) ? (
       <Button variant="secondary" size="sm" onClick={() => { go('servers'); }}>
         {t('home.action.servers')}
       </Button>
@@ -98,8 +103,9 @@ function ErrorNotice({ code, snap }: { code: VpnErrorCode; snap: Snapshot }): Re
   );
 }
 
-function SubscriptionRow({ snap, now }: { snap: Snapshot; now: number }): ReactElement | null {
-  const { t, tp, locale } = useI18n();
+function SubscriptionRow({ snap, now, refresh }: { snap: Snapshot; now: number; refresh: boolean }): ReactElement | null {
+  const i18n = useI18n();
+  const { t, tp, locale } = i18n;
   const sub = snap.subscription;
   if (!sub) return null;
   const renew = (
@@ -123,7 +129,7 @@ function SubscriptionRow({ snap, now }: { snap: Snapshot; now: number }): ReactE
   }
   return (
     <ListGroup title={t('home.subscription.title')} bare className="home__group">
-      <div className={showRenew ? 'abs-row subrow has-action' : 'abs-row subrow'}>
+      <div className={cx('abs-row', 'subrow', showRenew && 'has-action', refresh && 'has-refresh')}>
         <span className="subrow__icon">
           <Icon name="calendar" size={22} />
         </span>
@@ -132,7 +138,9 @@ function SubscriptionRow({ snap, now }: { snap: Snapshot; now: number }): ReactE
           {note ? (
             <span className="caption abs-row__sub">{note}</span>
           ) : null}
+          {refresh ? <span className="caption abs-row__sub">{t('home.subscription.updated', { ago: formatAgo(sub.updatedAt, now, i18n) })}</span> : null}
         </span>
+        {refresh ? <RefreshButton /> : null}
         {showRenew ? renew : null}
       </div>
     </ListGroup>
@@ -153,6 +161,10 @@ export function HomeScreen({ connectRef }: { connectRef: Ref<HTMLButtonElement> 
   const selected = selectedServer(snap);
   const serverView = selected ? view(selected.server, snap.latency[selected.server.id], selected.best, false) : null;
   const error = homeError(snap, now);
+  const { settings } = snap;
+  const withList = serversOnHome(settings, layout);
+  // Рядом со списком строка «Сервер» повторяла бы его. Нужна, только если выбранный в нём скрыт.
+  const showSelected = !withList || !isShown(snap.list, settings.hiddenServers, settings.sortByPing, selected?.best ? null : (selected?.server.id ?? null));
 
   const status = (
     <ConnectionStatus
@@ -169,23 +181,30 @@ export function HomeScreen({ connectRef }: { connectRef: Ref<HTMLButtonElement> 
   const groups = (
     <>
       {error ? <ErrorNotice code={error} snap={snap} /> : null}
-      {serverView ? (
+      {serverView && showSelected ? (
         <ListGroup title={t('home.server.title')} bare className="home__group">
-          <ServerLink view={serverView} onClick={() => { go('servers'); }} />
+          <ServerLink view={serverView} {...(withList ? {} : { onClick: () => { go('servers'); } })} />
         </ListGroup>
       ) : null}
-      <SubscriptionRow snap={snap} now={now} />
+      <SubscriptionRow snap={snap} now={now} refresh={settings.refreshOnHome && !withList} />
     </>
   );
 
   if (layout.kind === 'desktop') {
-    return (
+    const home = (
       <div className="desk__home">
         <div className="desk__home-column">
           {status}
           {button}
           <div className="desk__home-bottom">{groups}</div>
         </div>
+      </div>
+    );
+    if (!withList) return home;
+    return (
+      <div className="desk__split">
+        {home}
+        <HomeServers />
       </div>
     );
   }

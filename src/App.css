@@ -38,6 +38,8 @@ a {
 .phone__scroll,
 .home__scroll,
 .desk__main,
+.desk__split > .desk__home,
+.desk__servers-list,
 .key,
 .dev__panel {
   scrollbar-width: thin;
@@ -132,6 +134,15 @@ p {
 .abs-server--link {
   border-radius: var(--radius-lg);
   background: var(--surface-2);
+}
+
+/* Просто строка на главной рядом со списком: стрелки нет, колонка узкая — название переносится. */
+.abs-server--still {
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+}
+
+.abs-server--still .abs-row__title {
+  white-space: normal;
 }
 
 .abs-flag {
@@ -275,6 +286,127 @@ p {
   white-space: normal;
 }
 
+/* ---------- Подсказка у значка без подписи ---------- */
+.has-tip {
+  position: relative;
+}
+
+.abs-tip {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-50%);
+  transition: opacity 0.15s ease, visibility 0.15s ease;
+}
+
+.abs-tip--right {
+  left: calc(100% + var(--space-2));
+}
+
+.abs-tip--left {
+  right: calc(100% + var(--space-2));
+}
+
+:root[data-keyboard] .has-tip:focus-visible > .abs-tip {
+  opacity: 1;
+  visibility: visible;
+}
+
+/* На телефоне мыши нет, а «наведение» залипает после касания. */
+@media (hover: hover) {
+  .has-tip:hover > .abs-tip {
+    opacity: 1;
+    visibility: visible;
+    transition-delay: 0.1s;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .abs-tip {
+    transition: none;
+  }
+}
+
+/* ---------- Плитки палитр ---------- */
+.abs-palettes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+[data-tight] .abs-palettes {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.abs-palette {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.abs-palette.is-on {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+@media (hover: hover) {
+  .abs-palette:hover {
+    background: var(--surface-3);
+  }
+}
+
+/* Маленькая главная: кнопка и строка под ней цветами самой палитры. */
+.abs-palette__view {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 56px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.abs-palette__dot {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+}
+
+.abs-palette__card {
+  flex: 1;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+}
+
+.abs-palette__name {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+  min-height: 22px;
+  padding: 0 var(--space-1) var(--space-1);
+}
+
 /* ---------- Легенда «Что значат значки» ---------- */
 .abs-legend {
   display: flex;
@@ -375,6 +507,7 @@ p {
 }
 
 .refresh:focus-visible,
+.abs-palette:focus-visible,
 .nav:focus-visible,
 .tab:focus-visible,
 .link:focus-visible,
@@ -540,6 +673,27 @@ a.abs-row:focus-visible {
   padding: 0 var(--space-3);
 }
 
+/* Только значки: место отдано списку серверов на главной. Подсказки выходят поверх экрана. */
+.desk__aside.is-compact {
+  position: relative;
+  z-index: 1;
+  width: 68px;
+  align-items: center;
+  padding: var(--space-5) var(--space-3);
+}
+
+.desk__aside.is-compact .nav {
+  position: relative;
+  justify-content: center;
+  width: 44px;
+  padding: 0;
+  text-decoration: none;
+}
+
+.desk__support {
+  margin-top: auto;
+}
+
 .desk__nav {
   display: flex;
   flex-direction: column;
@@ -644,6 +798,59 @@ a.abs-row:focus-visible {
   gap: var(--space-4);
 }
 
+/* Главная вместе со списком серверов: у каждой половины своя прокрутка. */
+.desk__split {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(340px, 420px);
+}
+
+.desk__split > .desk__home {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.desk__servers {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--line);
+}
+
+.desk__servers > .servers__head {
+  flex-shrink: 0;
+  padding: var(--space-5) var(--space-5) var(--space-4);
+}
+
+.desk__servers-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: 0 var(--space-5) var(--space-5);
+}
+
+/* Узкое окно: левой половине остаётся около 290px, «Продлить» встаёт под текстом. */
+@media (max-width: 960px) {
+  .desk__split > .desk__home {
+    padding: var(--space-6) var(--space-5);
+  }
+
+  .desk__split .subrow.has-action {
+    grid-template-columns: 28px minmax(0, 1fr);
+  }
+
+  .desk__split .subrow.has-action > .abs-btn {
+    grid-column: 2;
+    justify-self: start;
+    margin-top: var(--space-2);
+  }
+}
+
 /* ---------- Заголовок экрана с кнопкой справа ---------- */
 .titlebar {
   display: flex;
@@ -679,6 +886,17 @@ a.abs-row:focus-visible {
 
 .subrow.has-action {
   grid-template-columns: 28px minmax(0, 1fr) auto;
+}
+
+.subrow.has-refresh {
+  grid-template-columns: 28px minmax(0, 1fr) 40px;
+}
+
+/* Обе кнопки в одну строку с текстом не встают: «Продлить» — под ним. */
+.subrow.has-refresh.has-action > .abs-btn {
+  grid-column: 2;
+  justify-self: start;
+  margin-top: var(--space-2);
 }
 
 .subrow__icon {
@@ -1053,6 +1271,10 @@ button.abs-setting.is-link {
   grid-template-columns: 28px minmax(0, 1fr) 20px;
 }
 
+[data-tight] .abs-server--still {
+  grid-template-columns: 28px minmax(0, 1fr);
+}
+
 [data-tight] .abs-server--grid > :first-child {
   grid-row: 1 / span 2;
 }
@@ -1075,6 +1297,10 @@ button.abs-setting.is-link {
 /* Кнопка в строке — под текстом; переключатель и стрелка остаются справа. */
 [data-tight] .subrow.has-action {
   grid-template-columns: 28px minmax(0, 1fr);
+}
+
+[data-tight] .subrow.has-refresh {
+  grid-template-columns: 28px minmax(0, 1fr) 40px;
 }
 
 [data-tight] .subrow.has-action > .abs-btn {

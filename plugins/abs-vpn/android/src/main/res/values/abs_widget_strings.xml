@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Только то, что Android показывает сам или пока приложение ни разу не подключалось: надписи
+     в списке виджетов и первое состояние. Остальное приходит из src/locales. Как и в приложении,
+     незнакомый язык телефона — русский, поэтому русский здесь основной. -->
+<resources>
+    <string name="abs_widget_button">Кнопка VPN</string>
+    <string name="abs_widget_button_about">Включает и выключает VPN одним касанием</string>
+    <string name="abs_widget_status">VPN и сервер</string>
+    <string name="abs_widget_status_about">Состояние VPN, выбранный сервер и кнопка</string>
+    <string name="abs_widget_off">Отключено</string>
+    <string name="abs_widget_sample">Лучшая локация</string>
+    <string name="abs_widget_setup">Откройте приложение и подключитесь</string>
+</resources>

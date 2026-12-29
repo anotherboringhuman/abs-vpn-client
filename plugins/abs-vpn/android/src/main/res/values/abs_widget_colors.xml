@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Токены из src/design/tokens.css, светлая тема. Рисует лаунчер: тема — как у телефона. -->
+<resources>
+    <color name="abs_widget_surface">#FFFFFF</color>
+    <color name="abs_widget_line">#D4D4D4</color>
+    <color name="abs_widget_line_strong">#858585</color>
+    <color name="abs_widget_ink">#0A0A0A</color>
+    <color name="abs_widget_ink_2">#525252</color>
+    <color name="abs_widget_accent">#0A0A0A</color>
+    <color name="abs_widget_on_accent">#FFFFFF</color>
+</resources>

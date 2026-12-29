@@ -28,8 +28,8 @@ interface MockServer extends Server {
   ping: MockPing;
 }
 
-function s(id: string, name: string, country: string, protocol: Server['protocol'], markers: string[], ping: MockPing): MockServer {
-  return { id, name, country, protocol, markers, ping };
+function s(id: string, name: string, country: string, protocol: Server['protocol'], markers: string[], ping: MockPing, balancer = false): MockServer {
+  return { id, name, country, protocol, markers, balancer, ping };
 }
 
 export const BEST: MockServer = s('best', 'Лучшая локация', 'nl', 'vless', [], 31);
@@ -72,18 +72,24 @@ const EXTENDED: { known: string | null; title: string; servers: MockServer[] }[]
   },
 ];
 
-/** Длинный список, как в настоящей подписке: 72 сервера и «Лучшая локация». */
+const LTE = DESIGN_ALL.filter((d) => ['de', 'pl', 'us'].includes(d.id));
+
+/** Длинный список: те же секции, что в настоящей подписке. */
 const LONG: typeof EXTENDED = [
-  { known: null, title: '', servers: [0, 1, 2, 3, 4].flatMap((n) => DESIGN_ALL.map((d) => copy(d, n))) },
-  { known: 'mobile', title: 'Для моб. интернета', servers: [5, 6].flatMap((n) => DESIGN_ALL.map((d) => copy(d, n))).concat(DESIGN_ALL.slice(0, 2).map((d) => copy(d, 7))) },
+  { known: null, title: '', servers: LTE.map((d) => copy(d, 0, { name: `${d.name} LTE`, protocol: 'vless', balancer: true })) },
+  { known: 'fast', title: 'Быстрые локации', servers: DESIGN_ALL.map((d) => copy(d, 1, { protocol: 'vless', balancer: true })) },
+  { known: 'hysteria', title: '', servers: DESIGN_ALL.slice(0, 6).map((d) => copy(d, 2, { protocol: 'hysteria2' })) },
+  { known: 'mobile', title: 'Для моб. интернета', servers: LTE.flatMap((d) => [1, 2, 3, 4].map((n) => copy(d, 2 + n, { name: `LTE №${n} | ${d.name}`, protocol: 'vless' }))) },
+  { known: 'backup', title: 'Резервные локации', servers: ['TLS', 'WS', 'XHTTP', 'GRPC'].map((kind, i) => copy(LTE[0] ?? BEST, 7 + i, { name: `Германия | ${kind}`, protocol: 'trojan' })) },
+  { known: 'other', title: 'Прочие локации', servers: [11, 12].flatMap((n) => DESIGN_ALL.map((d) => copy(d, n, n === 12 ? { name: `${d.name} 2` } : {}))) },
 ];
 
-function copy(d: MockServer, n: number): MockServer {
+function copy(d: MockServer, n: number, own: Partial<MockServer> = {}): MockServer {
   const ms = typeof d.ping === 'number' ? d.ping + n * 3 : 0;
   // Каждый седьмой недоступен, у каждого пятого отвечает запасной сервер на другом протоколе.
   const seq = n * 10 + DESIGN_ALL.indexOf(d);
   const ping: MockPing = seq % 7 === 6 ? null : seq % 5 === 4 ? { ms, protocol: 'trojan' } : ms;
-  return { ...d, id: `${d.id}-${n}`, name: n ? `${d.name} ${n + 1}` : d.name, ping };
+  return { ...d, id: `${d.id}-${n}`, ping, ...own };
 }
 
 export interface MockList {
@@ -92,8 +98,8 @@ export interface MockList {
   pings: Record<string, MockPing>;
 }
 
-function strip({ id, name, country, protocol, markers }: MockServer): Server {
-  return { id, name, country, protocol, markers };
+function strip({ id, name, country, protocol, markers, balancer }: MockServer): Server {
+  return { id, name, country, protocol, markers, balancer };
 }
 
 export function mockList(preset: ListPreset): MockList {
@@ -102,7 +108,8 @@ export function mockList(preset: ListPreset): MockList {
   const pings: Record<string, MockPing> = { [BEST.id]: BEST.ping };
   const sections = groups.map((g, i) => {
     for (const server of g.servers) pings[server.id] = server.ping;
-    return { id: `section-${i}`, known: g.known, title: g.title, servers: g.servers.map(strip) };
+    // Настоящие id — у набора «long»: так их даёт Rust.
+    return { id: preset === 'long' ? (g.known ?? 'all') : `section-${i}`, known: g.known, title: g.title, servers: g.servers.map(strip) };
   });
   return { best: strip(BEST), sections, pings };
 }

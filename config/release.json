@@ -1,5 +1,24 @@
 {
-  "seq": 1798464913,
-  "release": null,
+  "seq": 1798470532,
+  "release": {
+    "version": "1.0.0",
+    "files": {
+      "windows-x64": {
+        "name": "ABS-VPN-windows-setup.exe",
+        "sha256": "a46aac90388d464ac0a06cf10e03985798fceab3da964ad7ec9b14af9dfcfc84",
+        "size": 14228158
+      },
+      "android-arm64": {
+        "name": "ABS-VPN-android.apk",
+        "sha256": "109c05074c0feab7fe26d7dadc644007a89b09cda324a154b9958991eaeb3441",
+        "size": 45972454
+      },
+      "android-armv7": {
+        "name": "ABS-VPN-android-armv7.apk",
+        "sha256": "595854abdc86d921b316185b5c8b1e8ae5e5efd483db3b32ebc883b1fac374f7",
+        "size": 42277866
+      }
+    }
+  },
   "next": null
 }

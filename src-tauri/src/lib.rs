@@ -20,7 +20,7 @@ use abs_core::AppConfig;
 use latency::Prober;
 use notices::Notices;
 use subscription::{KeyErrorCode, Subscription, View};
-use tauri::{AppHandle, Emitter, Manager, Wry};
+use tauri::{AppHandle, Emitter, Listener, Manager, Wry};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_deep_link::DeepLinkExt;
 use update::Updates;
@@ -281,6 +281,14 @@ fn vpn_allow_background(vpn: tauri::State<'_, Arc<Vpn>>) {
     vpn.send(Command::AllowBackground);
 }
 
+/// Android: поставить виджет на рабочий стол (`button` или `status`). `false` — рабочий стол
+/// не умеет ставить их по просьбе приложения.
+#[tauri::command]
+async fn widget_add(vpn: tauri::State<'_, Arc<Vpn>>, kind: String) -> Result<bool, String> {
+    let vpn = Arc::clone(&vpn);
+    blocking(move || vpn.pin_widget(&kind)).await
+}
+
 /// Новая версия приложения; `null` — обновляться не на что.
 #[tauri::command]
 fn update_state(updates: tauri::State<'_, Arc<Updates>>) -> Option<update::View> {
@@ -396,6 +404,11 @@ pub fn run() {
                 vpn.resume();
             }
             vpn.start();
+            // Подписка загрузилась или обновилась: плитке и виджетам нужны свежие серверы.
+            if cfg!(target_os = "android") {
+                let vpn = Arc::clone(&vpn);
+                handle.listen(subscription::EVENT, move |_| vpn.send(Command::Stage));
+            }
 
             let cache = app.path().app_cache_dir()?;
             let updates = Updates::new(handle.clone(), notices, Arc::clone(&vpn), &cache);
@@ -460,6 +473,7 @@ pub fn run() {
             vpn_sign_in,
             vpn_release_block,
             vpn_allow_background,
+            widget_add,
             update_state,
             update_install,
             dev_route

@@ -39,6 +39,11 @@
                 <!-- AndroidTV support -->
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
+            <!-- Долгое нажатие на плитку: без этого Android открыл бы сведения о приложении. -->
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
             <!-- DEEP LINK PLUGIN. AUTO-GENERATED. DO NOT REMOVE. -->
             <intent-filter >
                 <action android:name="android.intent.action.VIEW" />
@@ -98,6 +103,28 @@
                 android:name="android.service.quicksettings.TOGGLEABLE_TILE"
                 android:value="true" />
         </service>
+
+        <!-- Виджеты рабочего стола. Обновления присылает система, другим приложениям сюда нельзя. -->
+        <receiver
+            android:name="top.absvpn.vpn.StatusWidget"
+            android:process=":vpn"
+            android:exported="false"
+            android:label="@string/abs_widget_status">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/abs_widget_status" />
+        </receiver>
+        <receiver
+            android:name="top.absvpn.vpn.ButtonWidget"
+            android:process=":vpn"
+            android:exported="false"
+            android:label="@string/abs_widget_button">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/abs_widget_button" />
+        </receiver>
 
         <!-- VPN был включён до перезагрузки или обновления приложения: поднять заново. -->
         <receiver

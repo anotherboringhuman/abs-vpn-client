@@ -1,14 +1,19 @@
 // Оболочки экранов: телефон — вкладки снизу; ПК — меню слева 220px, «Поддержка» и версия внизу.
-import type { ReactElement, ReactNode } from 'react';
+// Серверы на главной — меню из одних значков.
+import type { MouseEvent, ReactElement, ReactNode } from 'react';
+import { cx } from '../components/cx';
 import { Icon, type IconName } from '../components/Icon';
 import { Brand } from '../components/Logo';
+import { Tip } from '../components/Tip';
 import { config } from '../config';
 import { useI18n } from '../i18n';
 import { openUrl } from '../platform';
 import type { Platform } from '../platform';
+import { serversOnHome } from '../state/appearance';
 import { useLayout } from '../state/hooks';
 import { useRouter, type Screen } from '../state/router';
 import { VersionText } from '../screens/SettingsScreen';
+import { useSnapshot } from '../vpn/context';
 
 interface Tab {
   screen: Screen;
@@ -23,9 +28,9 @@ const ALL_TABS: readonly Tab[] = [
   { screen: 'settings', icon: 'settings', label: 'nav.settings' },
 ];
 
-/** Разделы по порядку. На Android «Приложения» — строка в настройках. */
-export function tabsFor(platform: Platform): readonly Tab[] {
-  return platform === 'android' ? ALL_TABS.filter((tab) => tab.screen !== 'apps') : ALL_TABS;
+/** Разделы по порядку. На Android «Приложения» — строка в настройках. Серверы на главной — вкладка не нужна. */
+export function tabsFor(platform: Platform, serversOnHome = false): readonly Tab[] {
+  return ALL_TABS.filter((tab) => !(tab.screen === 'apps' && platform === 'android') && !(tab.screen === 'servers' && serversOnHome));
 }
 
 function TabIcon({ icon, size, dot }: { icon: IconName; size: number; dot: boolean }): ReactElement {
@@ -66,20 +71,34 @@ export function PhoneShell({ children, updateDot }: { children: ReactNode; updat
 export function DesktopShell({ children, updateDot, onDevPanel }: { children: ReactNode; updateDot: boolean; onDevPanel: () => void }): ReactElement {
   const { screen, go } = useRouter();
   const { t } = useI18n();
-  const tabs = tabsFor(useLayout().platform);
+  const layout = useLayout();
+  // Список серверов занимает место на главной: от меню остаются значки, названия — в подсказках.
+  const compact = serversOnHome(useSnapshot().settings, layout);
+  const tabs = tabsFor(layout.platform, compact);
+  // «Внешний вид» открывается внутри настроек, а серверы переехали на главную.
+  const section = screen === 'appearance' ? 'settings' : compact && screen === 'servers' ? 'home' : screen;
+  const support = {
+    href: config.links.support,
+    onClick: (e: MouseEvent) => {
+      e.preventDefault();
+      void openUrl(config.links.support);
+    },
+  };
   return (
     <div className="desk">
-      <aside className="desk__aside">
-        <Brand />
+      <aside className={compact ? 'desk__aside is-compact' : 'desk__aside'}>
+        <Brand compact={compact} />
         <nav className="desk__nav" aria-label={t('nav.label')}>
           {tabs.map((tab, i) => {
-            const on = tab.screen === screen;
+            const on = tab.screen === section;
             const dot = updateDot && tab.screen === 'settings';
+            const label = t(tab.label);
             return (
               <button
                 key={tab.screen}
                 type="button"
-                className={on ? 'nav is-on body-strong' : 'nav body-strong'}
+                className={cx('nav', 'body-strong', on && 'is-on', compact && 'has-tip')}
+                aria-label={compact ? [label, dot ? t('nav.updateDot') : null].filter(Boolean).join(', ') : undefined}
                 aria-current={on ? 'page' : undefined}
                 aria-keyshortcuts={`Control+${i + 1}`}
                 onClick={() => { go(tab.screen); }}
@@ -88,25 +107,33 @@ export function DesktopShell({ children, updateDot, onDevPanel }: { children: Re
                   <Icon name={tab.icon} size={20} />
                   {dot ? <span className="dot" /> : null}
                 </span>
-                {t(tab.label)}
-                {dot ? <span className="sr-only">, {t('nav.updateDot')}</span> : null}
+                {compact ? (
+                  <Tip text={label} />
+                ) : (
+                  <>
+                    {label}
+                    {dot ? <span className="sr-only">, {t('nav.updateDot')}</span> : null}
+                  </>
+                )}
               </button>
             );
           })}
         </nav>
-        <div className="desk__foot">
-          <a
-            className="caption link"
-            href={config.links.support}
-            onClick={(e) => {
-              e.preventDefault();
-              void openUrl(config.links.support);
-            }}
-          >
-            {t('settings.app.support')}
+        {compact ? (
+          <a className="nav has-tip desk__support" aria-label={t('settings.app.support')} {...support}>
+            <span className="nav__icon">
+              <Icon name="message" size={20} />
+            </span>
+            <Tip text={t('settings.app.support')} />
           </a>
-          <VersionText onSecretTap={onDevPanel} withCore={false} />
-        </div>
+        ) : (
+          <div className="desk__foot">
+            <a className="caption link" {...support}>
+              {t('settings.app.support')}
+            </a>
+            <VersionText onSecretTap={onDevPanel} withCore={false} />
+          </div>
+        )}
       </aside>
       {/* Свой блок у каждого раздела: новый открывается сверху, а не там, где прокрутили прежний. */}
       <main key={screen} className="desk__main">

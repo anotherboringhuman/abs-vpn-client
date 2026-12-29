@@ -7,7 +7,7 @@ use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::config::AppConfig;
+use crate::config::{AppConfig, Subsection};
 use crate::remark::{Remark, RemarkParser};
 use crate::secret::Secret;
 
@@ -225,7 +225,7 @@ pub struct Server {
     /// Сколько серверов стоит за строкой (больше одного — балансер).
     #[serde(skip)]
     pub proxies: usize,
-    #[serde(skip)]
+    /// Сервер выбирается сам из нескольких.
     pub balancer: bool,
 }
 
@@ -233,7 +233,8 @@ pub struct Server {
 #[serde(rename_all = "camelCase")]
 pub struct Section {
     pub id: String,
-    /// id секции из `config/app.json → sections`; None — «Все локации» или незнакомая.
+    /// id секции из `config/app.json → sections` или `subsections`; None — «Все локации»
+    /// или незнакомая.
     pub known: Option<String>,
     /// Текст заголовка без стрелок; пусто — «Все локации».
     pub title: String,
@@ -333,6 +334,52 @@ fn case_insensitive(pattern: &str) -> Result<Regex, regex::Error> {
     RegexBuilder::new(pattern).case_insensitive(true).build()
 }
 
+/// Серверы секции `part.from` с общим началом названия — в свою секцию сразу после неё, без этого
+/// начала. id серверов прежние: выбранный остаётся выбранным.
+fn split_section(
+    sections: &mut Vec<Section>,
+    pattern: &Regex,
+    part: &Subsection,
+    seen_ids: &mut std::collections::HashSet<String>,
+) {
+    let mut at = 0;
+    while at < sections.len() {
+        let section = &mut sections[at];
+        at += 1;
+        if section.known.as_deref() != Some(part.from.as_str()) {
+            continue;
+        }
+        let (mut servers, rest) = std::mem::take(&mut section.servers)
+            .into_iter()
+            .partition::<Vec<_>, _>(|s| pattern.find(&s.name).is_some_and(|m| m.start() == 0));
+        section.servers = rest;
+        if servers.is_empty() {
+            continue;
+        }
+        for server in &mut servers {
+            let name = pattern.replace(&server.name, "").trim().to_string();
+            // Кроме этого начала, в названии ничего нет: пустой строки в списке быть не должно.
+            if !name.is_empty() {
+                server.name = name;
+            }
+        }
+        let mut id = part.id.clone();
+        while !seen_ids.insert(id.clone()) {
+            id.push('+');
+        }
+        sections.insert(
+            at,
+            Section {
+                id,
+                known: Some(part.id.clone()),
+                title: String::new(),
+                servers,
+            },
+        );
+        at += 1;
+    }
+}
+
 /// Разбирает тело ответа: массив конфигов Xray с `remarks`.
 pub fn parse_body(text: &str, app: &AppConfig) -> Result<Parsed, SubscriptionError> {
     if text.len() > MAX_BODY {
@@ -348,6 +395,11 @@ pub fn parse_body(text: &str, app: &AppConfig) -> Result<Parsed, SubscriptionErr
         .sections
         .iter()
         .map(|s| case_insensitive(&s.pattern).map(|re| (re, s.id.clone())))
+        .collect::<Result<Vec<_>, _>>()?;
+    let subsections = app
+        .subsections
+        .iter()
+        .map(|s| case_insensitive(&s.pattern).map(|re| (re, s)))
         .collect::<Result<Vec<_>, _>>()?;
     let best_pattern = case_insensitive(&app.best_location.pattern)?;
 
@@ -438,6 +490,10 @@ pub fn parse_body(text: &str, app: &AppConfig) -> Result<Parsed, SubscriptionErr
         name: app.best_location.ru.clone(),
         ..server
     });
+
+    for (pattern, part) in &subsections {
+        split_section(&mut sections, pattern, part, &mut seen_ids);
+    }
 
     // Одинаковые названия в секции: «Польша», «Польша 2». Номер не совпадает с названием,
     // которое уже есть в панели («Польша 2» из панели → следующая копия станет «Польша 3»).
@@ -627,6 +683,54 @@ mod tests {
         };
         let names: Vec<&str> = parsed.list.servers().map(|s| s.name.as_str()).collect();
         assert_eq!(names, vec!["Польша", "Польша 2", "Польша 3"]);
+    }
+
+    #[test]
+    fn hysteria_gets_its_own_section() {
+        let server =
+            |name: &str| format!(r#"{{"remarks":"{name}","outbounds":[{{"protocol":"vless"}}]}}"#);
+        let body = format!(
+            "[{},{},{},{},{},{},{},{},{}]",
+            server("Лучшая локация"),
+            server("🇩🇪 Hysteria | Германия"),
+            server("⬇️ Быстрые локации ⬇️"),
+            server("🇵🇱 Польша"),
+            server("🇵🇱 Hysteria | Польша ⭐️"),
+            server("🇵🇱 hysteria|Польша"),
+            server("Hysteria |"),
+            server("⬇️ Прочие ⬇️"),
+            server("🇮🇹 Италия | Hysteria"),
+        );
+        let Ok(parsed) = parse_body(&body, &app()) else {
+            panic!("parses")
+        };
+        let view: Vec<(&str, Vec<&str>)> = parsed
+            .list
+            .sections
+            .iter()
+            .map(|s| {
+                let names = s.servers.iter().map(|s| s.name.as_str()).collect();
+                (s.id.as_str(), names)
+            })
+            .collect();
+        assert_eq!(
+            view,
+            [
+                // Делим только «Быстрые»: в остальных секциях названия — как в панели.
+                ("all", vec!["Hysteria | Германия"]),
+                ("fast", vec!["Польша"]),
+                ("hysteria", vec!["Польша", "Польша 2", "Hysteria |"]),
+                ("other", vec!["Италия | Hysteria"]),
+            ]
+        );
+        // Прежний id: выбранный в 1.0.0 сервер не сбрасывается на «Лучшую локацию».
+        let hysteria = &parsed.list.sections[2];
+        assert_eq!(hysteria.known.as_deref(), Some("hysteria"));
+        assert_eq!(
+            hysteria.servers[0].id,
+            stable_id("s", "fast\n🇵🇱 Hysteria | Польша ⭐️")
+        );
+        assert_eq!(hysteria.servers[0].country.as_deref(), Some("pl"));
     }
 
     #[test]

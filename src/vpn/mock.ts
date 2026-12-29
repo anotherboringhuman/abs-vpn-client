@@ -78,7 +78,19 @@ export function fakeInstall(set: (update: AppUpdate) => void): void {
 }
 
 const DEFAULT_SCENARIO: DevScenario = { hasKey: true, subscription: 'active', list: 'design', connect: 'ok', update: false };
-const DEFAULT_SETTINGS: Settings = { autoConnect: true, killSwitch: false, launchAtStartup: true, theme: 'system', language: 'system', apps: { mode: 'except', except: [], only: [] } };
+const DEFAULT_SETTINGS: Settings = {
+  autoConnect: false,
+  killSwitch: false,
+  launchAtStartup: true,
+  theme: 'system',
+  palette: 'classic',
+  refreshOnHome: false,
+  serversOnHome: false,
+  sortByPing: false,
+  hiddenServers: [],
+  language: 'system',
+  apps: { mode: 'except', except: [], only: [] },
+};
 /** Ненастоящий ключ для показа в настройках, как в макете. */
 const DEMO_KEY = `https://${config.subscriptionHosts[0] ?? 'example.com'}/7Kp2xQ9mLr4Wd1Ze8a8f3`;
 
@@ -309,6 +321,8 @@ export function createMockClient(options: { connectDelay?: number; now?: () => n
     allowBackground() {
       if (snap.connection.error === 'battery') setConnection({ error: null });
     },
+    // В браузере рабочего стола нет: видно, что скажет экран, когда поставить не вышло.
+    addWidget: () => Promise.resolve(false),
     grantPermission() {
       scenario = { ...scenario, connect: scenario.connect === 'permission' ? 'ok' : scenario.connect };
       startConnect();

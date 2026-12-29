@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
+use abs_core::diagnosis::FOREIGN;
 use abs_core::probe::Row;
 use abs_core::subscription::Protocol;
 use abs_core::{AppConfig, Secret};
@@ -64,6 +65,37 @@ pub fn tls_config() -> std::result::Result<Arc<ClientConfig>, String> {
             .with_root_certificates(roots)
             .with_no_client_auth();
     Ok(Arc::new(config))
+}
+
+/// Почему не вышло, по-русски и без адресов: для журнала. Различает то, что ведёт к разным
+/// причинам: не нашёлся адрес, соединение закрыли, сбросили или оно молчит, подменён сертификат.
+pub fn why(error: &Error) -> &'static str {
+    if let Some(tls) = error
+        .get_ref()
+        .and_then(|e| e.downcast_ref::<rustls::Error>())
+    {
+        return match tls {
+            rustls::Error::InvalidCertificate(_) => FOREIGN,
+            _ => "ошибка TLS",
+        };
+    }
+    // Поиск имени: Windows отвечает кодами WSAHOST_NOT_FOUND … WSANO_DATA, у Android — только текст.
+    if matches!(error.raw_os_error(), Some(11001..=11004))
+        || error.to_string().contains("failed to lookup address")
+    {
+        return "адрес не найден (DNS)";
+    }
+    match error.kind() {
+        ErrorKind::UnexpectedEof => "соединение закрыто",
+        ErrorKind::ConnectionReset => "соединение сброшено",
+        ErrorKind::ConnectionAborted | ErrorKind::BrokenPipe => "соединение прервано",
+        ErrorKind::ConnectionRefused => "отказано в соединении",
+        ErrorKind::TimedOut | ErrorKind::WouldBlock => "нет ответа",
+        ErrorKind::NetworkUnreachable | ErrorKind::HostUnreachable => "нет дороги",
+        ErrorKind::PermissionDenied => "запрещено системой",
+        ErrorKind::AddrNotAvailable => "адаптер не готов",
+        _ => "соединение оборвалось",
+    }
 }
 
 /// Соединение с общим сроком на всё: каждое чтение и запись ждут не дольше, чем осталось.
@@ -397,6 +429,24 @@ mod tests {
         };
         let result = twice(&mut script, &target);
         (result, String::from_utf8_lossy(&script.sent).into_owned())
+    }
+
+    /// Сбой DNS в журнале не выдаёт себя за обрыв соединения.
+    #[test]
+    fn reasons_are_told_apart() {
+        #[cfg(windows)]
+        for code in [11001, 11002, 11004] {
+            assert_eq!(
+                why(&Error::from_raw_os_error(code)),
+                "адрес не найден (DNS)"
+            );
+        }
+        let android = Error::other("failed to lookup address information: No address");
+        assert_eq!(why(&android), "адрес не найден (DNS)");
+        let foreign = rustls::Error::InvalidCertificate(rustls::CertificateError::UnknownIssuer);
+        assert_eq!(why(&Error::other(foreign)), FOREIGN);
+        assert_eq!(why(&ErrorKind::UnexpectedEof.into()), "соединение закрыто");
+        assert_eq!(why(&ErrorKind::WouldBlock.into()), "нет ответа");
     }
 
     #[test]

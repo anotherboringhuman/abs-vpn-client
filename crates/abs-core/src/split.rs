@@ -787,6 +787,29 @@ mod tests {
         assert_eq!(config["dns"], prepared(&source())["dns"]);
     }
 
+    /// Прямая дорога: службы в конфиге нет, все запросы DNS отвечает раздел `dns`, а программы
+    /// делятся так же.
+    #[test]
+    fn without_the_spare_dns_goes_straight_to_the_section() {
+        let mut config = prepared(&source());
+        let steam = choice(Mode::Except, &[r"D:\Steam\"]);
+        split(&mut config, &steam, None);
+        assert_eq!(
+            rules(&config)[0],
+            json!({ "type": "field", "inboundTag": [TUN_TAG], "port": "53",
+                "outboundTag": DNS_OUTBOUND_TAG })
+        );
+        let text = config.to_string();
+        assert!(!text.contains(SPARE_TAG) && !text.contains(SPARE_DNS));
+        assert!(text.contains(DIRECT_TAG) && text.contains("D:/Steam/"));
+        // Открытым текстом DNS не уходит и здесь.
+        assert_eq!(
+            outbound(&config, DIRECT_TAG)["settings"]["firewall"],
+            json!([{ "action": "block", "port": "53" }])
+        );
+        assert_eq!(config["dns"], prepared(&source())["dns"]);
+    }
+
     /// DNS владелец настроил сам: его запросы идут по его правилам, служба в них не вмешивается.
     #[test]
     fn own_dns_of_the_owner_is_left_alone() {

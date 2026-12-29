@@ -121,6 +121,11 @@ pub enum Request {
         host: String,
         ip: Ipv4Addr,
     },
+    /// Только тестовая сборка, для живой проверки: служба не отвечает Windows на запросы DNS,
+    /// как если бы ей мешала другая программа. Действует до отмены или перезапуска службы.
+    MuteDns {
+        on: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -240,6 +245,10 @@ mod tests {
         assert!(matches!(
             serde_json::from_str::<Request>(route),
             Ok(Request::Route { host, .. }) if host == "example.com"
+        ));
+        assert!(matches!(
+            serde_json::from_str::<Request>(r#"{"cmd":"mute_dns","on":true}"#),
+            Ok(Request::MuteDns { on: true })
         ));
         // Конфиг не попадает в отладочный вывод.
         let debug = format!("{:?}", serde_json::from_str::<Request>(line));

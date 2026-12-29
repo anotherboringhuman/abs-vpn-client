@@ -13,7 +13,7 @@ use windows_sys::Win32::Storage::FileSystem::SECURITY_IDENTIFICATION;
 use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
 use windows_sys::Win32::System::Services::{
     CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatusEx, SC_MANAGER_CONNECT,
-    SC_STATUS_PROCESS_INFO, SERVICE_QUERY_STATUS, SERVICE_STATUS_PROCESS,
+    SC_STATUS_PROCESS_INFO, SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_STATUS_PROCESS,
 };
 
 use crate::{Error, Result};
@@ -24,14 +24,26 @@ fn wide(text: &str) -> Vec<u16> {
 
 /// Номер процесса нашей службы по данным Windows. `None` — служба не установлена или остановлена.
 fn service_pid() -> Option<u32> {
+    service_status(NAMES.service)
+        .map(|status| status.dwProcessId)
+        .filter(|pid| *pid != 0)
+}
+
+/// Работает ли драйвер с таким именем: Windows ведёт их вместе со службами.
+pub fn driver_works(name: &str) -> bool {
+    service_status(name).is_some_and(|status| status.dwCurrentState == SERVICE_RUNNING)
+}
+
+/// Что Windows знает о службе или драйвере. `None` — такой нет.
+fn service_status(name: &str) -> Option<SERVICE_STATUS_PROCESS> {
     // SAFETY: строки заканчиваются нулём, хэндлы закрываются ниже.
     unsafe {
         let manager = OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_CONNECT);
         if manager.is_null() {
             return None;
         }
-        let service = OpenServiceW(manager, wide(NAMES.service).as_ptr(), SERVICE_QUERY_STATUS);
-        let mut pid = None;
+        let service = OpenServiceW(manager, wide(name).as_ptr(), SERVICE_QUERY_STATUS);
+        let mut found = None;
         if !service.is_null() {
             let mut status: SERVICE_STATUS_PROCESS = std::mem::zeroed();
             let mut needed = 0u32;
@@ -42,13 +54,13 @@ fn service_pid() -> Option<u32> {
                 u32::try_from(size_of::<SERVICE_STATUS_PROCESS>()).unwrap_or(0),
                 &raw mut needed,
             );
-            if ok != 0 && status.dwProcessId != 0 {
-                pid = Some(status.dwProcessId);
+            if ok != 0 {
+                found = Some(status);
             }
             CloseServiceHandle(service);
         }
         CloseServiceHandle(manager);
-        pid
+        found
     }
 }
 

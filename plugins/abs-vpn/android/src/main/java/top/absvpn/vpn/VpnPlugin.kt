@@ -63,6 +63,12 @@ class AppsArgs {
 }
 
 @InvokeArg
+class WidgetArgs {
+    /** `button` или `status`: Widgets.kt. */
+    lateinit var kind: String
+}
+
+@InvokeArg
 class IconArgs {
     /** Имена пакетов, для которых нужны значки. */
     lateinit var ids: Array<String>
@@ -148,6 +154,23 @@ class VpnPlugin(private val activity: Activity) : Plugin(activity) {
         }
         invoke.resolve(JSObject().put("result", result))
     }
+
+    /** Только сохраняет запуск: его возьмут плитка и виджеты. VPN не включает. */
+    @Command
+    fun tunnelStage(invoke: Invoke) {
+        try {
+            Store.writeLaunch(activity, invoke.parseArgs(LaunchArgs::class.java).launch.toByteArray(Charsets.UTF_8))
+        } catch (e: Exception) {
+            return invoke.reject("launch")
+        }
+        Widgets.refresh(activity)
+        invoke.resolve()
+    }
+
+    /** Окно Android «Добавить на главный экран» с нашим виджетом. */
+    @Command
+    fun pinWidget(invoke: Invoke) =
+        invoke.resolve(JSObject().put("asked", Widgets.pin(activity, invoke.parseArgs(WidgetArgs::class.java).kind)))
 
     @Command
     fun tunnelDisconnect(invoke: Invoke) {

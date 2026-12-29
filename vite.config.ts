@@ -27,6 +27,8 @@ export default defineConfig({
     target: ['chrome87', 'edge88', 'safari14'],
   },
   test: {
+    // Палитры проверяются прямо из файла стилей: без этого Vitest отдаёт его пустым.
+    css: true,
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'scripts/**/*.test.mjs'],
   },
 });

@@ -22,7 +22,7 @@ pub const EVENT: &str = "abs://latency";
 const FRESH: Duration = Duration::from_secs(60);
 /// Столько строк проверяет один запуск ядра. Между запусками вперёд выходят строки,
 /// которые человек видит сейчас.
-const CHUNK: usize = 15;
+const CHUNK: usize = 20;
 
 /// Строка списка: то же, что `Latency` в `src/vpn/types.ts`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

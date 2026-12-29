@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Кнопка на виджете, VPN выключен: как большая кнопка на главной (знак — power из Icon.tsx). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="56dp"
+    android:height="56dp"
+    android:viewportWidth="56"
+    android:viewportHeight="56">
+    <path
+        android:fillColor="@color/abs_widget_surface"
+        android:pathData="M28 1a27 27 0 1 0 0 54a27 27 0 1 0 0 -54Z"
+        android:strokeWidth="1.5"
+        android:strokeColor="@color/abs_widget_line_strong" />
+    <group
+        android:translateX="16"
+        android:translateY="16">
+        <path
+            android:pathData="M12 3v8M6.3 6.8a8 8 0 1 0 11.4 0"
+            android:strokeWidth="2"
+            android:strokeColor="@color/abs_widget_ink"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>

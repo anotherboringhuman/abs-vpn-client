@@ -10,8 +10,8 @@ import org.junit.Test
 class AppsTest {
     private val phone = mapOf("ru.bank" to 10_101, "org.messenger" to 10_102, "top.absvpn.client" to 10_100)
 
-    private fun on(text: String, installed: Map<String, Int> = phone) =
-        AppRules.parse(text).on("top.absvpn.client") { installed[it] }
+    private fun on(text: String, installed: Map<String, Int> = phone, calls: Map<String, Int> = emptyMap()) =
+        AppRules.parse(text).on("top.absvpn.client", calls) { installed[it] }
 
     @Test
     fun noRulesMeansEverythingGoesThroughTheVpn() {
@@ -75,6 +75,41 @@ class AppsTest {
         // Своё приложение не выключаем из VPN, и пустой список остаётся пустым.
         assertFalse(own in on("except\nru.bank").names(own, true))
         assertTrue(Split.ALL.names(own, true).isEmpty())
+    }
+
+    /** Звонки идут мимо VPN сами, но в счёт на экране не попадают: человек их не выбирал. */
+    @Test
+    fun callsAlwaysGoAroundTheVpn() {
+        val own = "top.absvpn.client"
+        val samsung = phone + mapOf("com.android.phone" to 1_001, "com.sec.epdg" to 1_000)
+        val calls = Calls.on(phone = true, lockdown = false) { samsung[it] }
+        assertEquals(setOf("com.android.phone", "com.sec.epdg"), calls.keys)
+        // Ничего не выбрано, выбранное удалено, выбран банк.
+        for (text in listOf("", "only\nru.gone", "except\nru.gone")) {
+            val split = on(text, samsung, calls)
+            assertTrue(text, split.all)
+            assertFalse(text, split.only)
+            assertEquals(calls.keys, split.names(own, false).toSet())
+        }
+        val bank = on("except\nru.bank", samsung, calls)
+        assertEquals(setOf("ru.bank"), bank.apps.keys)
+        assertEquals(calls.keys + "ru.bank", bank.names(own, true).toSet())
+        // В «Только выбранных» они и так мимо: внутрь не затягиваем.
+        assertEquals(setOf(own, "ru.bank"), on("only\nru.bank", samsung, calls).names(own, false).toSet())
+    }
+
+    /** При системной блокировке всё, что мимо VPN, остаётся без сети — и сам Android тоже. */
+    @Test
+    fun callsStayInsideWhenAndroidBlocksEverythingElse() {
+        val installed = mapOf("com.android.phone" to 1_001)
+        assertTrue(Calls.on(phone = true, lockdown = true) { installed[it] }.isEmpty())
+        // Планшет без звонков.
+        assertTrue(Calls.on(phone = false, lockdown = false) { installed[it] }.isEmpty())
+        // Блокировку включили при работающем VPN: туннель нужен другой.
+        assertFalse(on("", calls = installed).fits(on("")))
+        // Выключили: ради звонков всех мимо VPN не пускаем, а новый выбор человека действует.
+        assertTrue(on("").fits(on("", calls = installed)))
+        assertFalse(on("").fits(on("except\nru.bank", calls = installed)))
     }
 
     /** На экране — сколько приложений идёт мимо VPN на самом деле. */

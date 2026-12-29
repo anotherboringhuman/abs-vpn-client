@@ -6,7 +6,7 @@ import android.provider.Settings
 import org.json.JSONObject
 import java.io.File
 
-/** Надписи для уведомления и плитки: приходят из приложения (src/locales), секретов в них нет. */
+/** Надписи для уведомления, плитки и виджетов: приходят из приложения (src/locales), секретов в них нет. */
 internal class Labels(
     val on: String,
     val connecting: String,
@@ -16,6 +16,12 @@ internal class Labels(
     /** Вторая строка уведомления, когда выбраны приложения. `null` — запуск от прошлой версии. */
     val except: String?,
     val only: String?,
+    /** Для виджетов: название сервера, «Подключить», «Не удалось подключиться». `null` — то же самое. */
+    val server: String? = null,
+    val connect: String? = null,
+    val failed: String? = null,
+    /** id сервера, для которого надписи. `null` — прочитаны из настроек, а не из запуска. */
+    val id: String? = null,
 )
 
 /** Всё для запуска VPN без приложения. Собирает Rust: crates/abs-core/src/launch.rs. */
@@ -23,7 +29,8 @@ internal class Launch(
     val server: String,
     /** Готовый конфиг с метками вместо дескриптора TUN и папки геобаз. */
     val config: String,
-    val probeUrl: String,
+    /** Сайты проверки: хватает ответа от любого. */
+    val probeUrls: List<String>,
     val labels: Labels,
 ) {
     /** Конфиг для ядра: дескриптор TUN и папка геобаз на своих местах. */
@@ -73,7 +80,7 @@ internal object Store {
         }
     }
 
-    /** Зашифровать и сохранить запуск. Вызывает приложение перед каждым подключением. */
+    /** Зашифровать и сохранить запуск. Вызывает приложение перед подключением и когда выбрали другой сервер. */
     fun writeLaunch(context: Context, json: ByteArray) = replace(launchFile(context), Vault.seal(json))
 
     /** Сохранить выбор приложений. Вызывает приложение при каждом его изменении. */
@@ -92,24 +99,46 @@ internal object Store {
 
     /** `null` — запуска нет или его не расшифровать (например, до первой разблокировки экрана). */
     fun readLaunch(context: Context): Launch? = try {
-        val root = JSONObject(String(Vault.open(launchFile(context).readBytes()), Charsets.UTF_8))
-        val labels = root.getJSONObject("labels")
+        val root = launchJson(context)
         Launch(
             server = root.getString("server"),
             config = current(context, root),
-            probeUrl = root.getString("probeUrl"),
-            labels = Labels(
-                on = labels.getString("on"),
-                connecting = labels.getString("connecting"),
-                off = labels.getString("off"),
-                disconnect = labels.getString("disconnect"),
-                channel = labels.getString("channel"),
-                except = labels.optString("except").ifEmpty { null },
-                only = labels.optString("only").ifEmpty { null },
-            ),
+            // Второго адреса нет в запуске от прошлой версии.
+            probeUrls = listOf(root.getString("probeUrl"), root.optString("probeReserve")).filter { it.isNotEmpty() },
+            labels = labels(root),
         )
     } catch (e: Exception) {
         null
+    }
+
+    private fun launchJson(context: Context) =
+        JSONObject(String(Vault.open(launchFile(context).readBytes()), Charsets.UTF_8))
+
+    private fun labels(root: JSONObject): Labels {
+        val json = root.getJSONObject("labels")
+        return Labels(
+            on = json.getString("on"),
+            connecting = json.getString("connecting"),
+            off = json.getString("off"),
+            disconnect = json.getString("disconnect"),
+            channel = json.getString("channel"),
+            except = json.optString("except").ifEmpty { null },
+            only = json.optString("only").ifEmpty { null },
+            server = json.optString("server").ifEmpty { null },
+            connect = json.optString("connect").ifEmpty { null },
+            failed = json.optString("failed").ifEmpty { null },
+            id = root.getString("server"),
+        )
+    }
+
+    /**
+     * Надписи сохранённого запуска. Они новее тех, что в настройках: сервер или язык могли сменить,
+     * не подключаясь. Не расшифровать (экран после перезагрузки ещё не открывали) — прошлые.
+     */
+    fun launchLabels(context: Context): Labels? = try {
+        labels(launchJson(context))
+    } catch (e: Exception) {
+        labels(prefs(context))
     }
 
     /**
@@ -140,6 +169,9 @@ internal object Store {
             .putString("label_channel", labels.channel)
             .putString("label_except", labels.except)
             .putString("label_only", labels.only)
+            .putString("label_server", labels.server)
+            .putString("label_connect", labels.connect)
+            .putString("label_failed", labels.failed)
             .apply()
     }
 
@@ -154,6 +186,9 @@ internal object Store {
             channel = prefs.getString("label_channel", null) ?: return null,
             except = prefs.getString("label_except", null),
             only = prefs.getString("label_only", null),
+            server = prefs.getString("label_server", null),
+            connect = prefs.getString("label_connect", null),
+            failed = prefs.getString("label_failed", null),
         )
     }
 

@@ -1,0 +1,163 @@
+/* Палитры из «Внешнего вида». Меняют значения
+   токенов из tokens.css, новых токенов нет. Чёрно-белая палитра («classic») — сам tokens.css.
+   Красный цвет ошибок у всех общий. Читаемость проверяет palettes.test.ts. */
+
+/* Океан */
+[data-theme="light"][data-palette="ocean"] {
+  --surface: #f7fbfe;
+  --surface-2: #e9f2fa;
+  --surface-3: #dce9f5;
+  --line: #c3d5e5;
+  --line-strong: #6d8397;
+  --ink: #0a1723;
+  --ink-2: #405262;
+  --ink-3: #4f6172;
+  --ink-disabled: #aab6c0;
+  --accent: #0268a5;
+  --accent-hover: #025486;
+  --on-accent: #ffffff;
+  --focus: #0268a5;
+}
+[data-theme="dark"][data-palette="ocean"] {
+  --surface: #081016;
+  --surface-2: #131e27;
+  --surface-3: #1d2c38;
+  --line: #243341;
+  --line-strong: #647a8e;
+  --ink: #f6fafd;
+  --ink-2: #9baab7;
+  --ink-3: #8a9ba9;
+  --ink-disabled: #424f5a;
+  --accent: #75bffc;
+  --accent-hover: #5fa8e4;
+  --on-accent: #041320;
+  --focus: #75bffc;
+}
+
+/* Лес */
+[data-theme="light"][data-palette="forest"] {
+  --surface: #f7fcf9;
+  --surface-2: #eaf4ed;
+  --surface-3: #ddece1;
+  --line: #c4d9ca;
+  --line-strong: #6e8876;
+  --ink: #0a1a10;
+  --ink-2: #415647;
+  --ink-3: #506556;
+  --ink-disabled: #abb8af;
+  --accent: #1f6b41;
+  --accent-hover: #02572f;
+  --on-accent: #ffffff;
+  --focus: #1f6b41;
+}
+[data-theme="dark"][data-palette="forest"] {
+  --surface: #09110c;
+  --surface-2: #132017;
+  --surface-3: #1e2e23;
+  --line: #24372a;
+  --line-strong: #657f6d;
+  --ink: #f6faf7;
+  --ink-2: #9cada1;
+  --ink-3: #8b9e91;
+  --ink-disabled: #435147;
+  --accent: #72d699;
+  --accent-hover: #5bc083;
+  --on-accent: #04160b;
+  --focus: #72d699;
+}
+
+/* Сирень */
+[data-theme="light"][data-palette="lilac"] {
+  --surface: #fbfafe;
+  --surface-2: #f2eff9;
+  --surface-3: #e9e4f4;
+  --line: #d5cfe4;
+  --line-strong: #837b96;
+  --ink: #181322;
+  --ink-2: #524c61;
+  --ink-3: #615b71;
+  --ink-disabled: #b5b2c0;
+  --accent: #7048b1;
+  --accent-hover: #5d339a;
+  --on-accent: #ffffff;
+  --focus: #7048b1;
+}
+[data-theme="dark"][data-palette="lilac"] {
+  --surface: #100d16;
+  --surface-2: #1e1a26;
+  --surface-3: #2c2737;
+  --line: #332e40;
+  --line-strong: #7a738c;
+  --ink: #f9f8fd;
+  --ink-2: #a9a5b6;
+  --ink-3: #9a95a8;
+  --ink-disabled: #4e4a59;
+  --accent: #c1a6fa;
+  --accent-hover: #ab90e3;
+  --on-accent: #140e1f;
+  --focus: #c1a6fa;
+}
+
+/* Янтарь */
+[data-theme="light"][data-palette="amber"] {
+  --surface: #fdfaf6;
+  --surface-2: #f7efe7;
+  --surface-3: #f1e5d9;
+  --line: #e0cfbe;
+  --line-strong: #917c67;
+  --ink: #1f1307;
+  --ink-2: #5d4c3b;
+  --ink-3: #6d5c4a;
+  --ink-disabled: #bdb2a7;
+  --accent: #8b5505;
+  --accent-hover: #714401;
+  --on-accent: #ffffff;
+  --focus: #8b5505;
+}
+[data-theme="dark"][data-palette="amber"] {
+  --surface: #140e07;
+  --surface-2: #241a10;
+  --surface-3: #34271a;
+  --line: #3d2f20;
+  --line-strong: #88735e;
+  --ink: #fcf8f5;
+  --ink-2: #b3a597;
+  --ink-3: #a49586;
+  --ink-disabled: #564b3f;
+  --accent: #fbb360;
+  --accent-hover: #e49d49;
+  --on-accent: #1c0e02;
+  --focus: #fbb360;
+}
+
+/* Роза */
+[data-theme="light"][data-palette="rose"] {
+  --surface: #fef9fb;
+  --surface-2: #f9edf1;
+  --surface-3: #f4e2e8;
+  --line: #e4cbd3;
+  --line-strong: #947781;
+  --ink: #211017;
+  --ink-2: #604851;
+  --ink-3: #705760;
+  --ink-disabled: #bfafb5;
+  --accent: #a9306b;
+  --accent-hover: #911657;
+  --on-accent: #ffffff;
+  --focus: #a9306b;
+}
+[data-theme="dark"][data-palette="rose"] {
+  --surface: #150c0f;
+  --surface-2: #26181d;
+  --surface-3: #36242b;
+  --line: #3f2b32;
+  --line-strong: #8b6e78;
+  --ink: #fdf7f9;
+  --ink-2: #b5a2a8;
+  --ink-3: #a79199;
+  --ink-disabled: #59484e;
+  --accent: #f695bb;
+  --accent-hover: #de7fa5;
+  --on-accent: #1d0b12;
+  --focus: #f695bb;
+}

@@ -15,8 +15,10 @@
 // Только гибель ядра с Kill Switch, 15 раз подряд, около двух минут, адаптер не выключается:
 // node scripts/live-test.mjs kill
 //
-// Только «Приложения»: какие программы идут через VPN, около 6 минут, адаптер не выключается:
+// Только «Приложения»: какие программы идут через VPN, около 8 минут, адаптер не выключается:
 // node scripts/live-test.mjs apps
+// Из неё только обрыв сервера, около 3 минут; один режим (only или except) — вдвое быстрее:
+// node scripts/live-test.mjs outage only
 //
 // Только балансер: node scripts/live-test.mjs balancer
 // Балансер на отдельной локации, по её имени в списке: node scripts/live-test.mjs balancer Test
@@ -543,6 +545,20 @@ async function beacon(gateway) {
 function beaconSeen(packets, own, gateway, mark) {
   const mine = new Set(own.map(normalizeIp));
   return packets.some((p) => p.protocol === 'ICMP' && p.dst === gateway && mine.has(p.src) && p.time >= mark.at - 250 && p.time <= mark.until + 250);
+}
+
+/** Три метки подряд: одиночный ping может потеряться и сам, а в записи нужна хотя бы одна. */
+async function beacons(gateway) {
+  const marks = [await beacon(gateway)];
+  while (marks.length < 3) { await sleep(300); marks.push(await beacon(gateway)); }
+  return marks;
+}
+/** Шла ли запись с начала до конца: метки видны и там, и там. */
+function recordedAll(packets, own, gateway, first, last) {
+  const [start, end] = [first, last].map((marks) => marks.some((mark) => beaconSeen(packets, own, gateway, mark)));
+  if (start && end) return { ok: true, text: '' };
+  const where = start ? 'в конце' : end ? 'в начале' : 'ни в начале, ни в конце';
+  return { ok: false, text: `меток не видно ${where}, пакетов в записи: ${packets.length}` };
 }
 
 /** Пробные запросы `tryEverything`, которые ушли с настоящего адаптера. Ядро и служба таких не шлют. */
@@ -1160,7 +1176,8 @@ async function outage(mode, base, adapter, servers) {
   const capture = startCapture();
   const from = Date.now();
   let packets;
-  const mark = await beacon(adapter.gateway);
+  const first = await beacons(adapter.gateway);
+  let last;
   try {
     closeServers(adapter, servers);
     let down = null;
@@ -1182,11 +1199,12 @@ async function outage(mode, base, adapter, servers) {
     check('программа без VPN открывает сайты', ok >= 5, [`${ok} из 6`, ...why].join('; '));
     check('программа через VPN без интернета', leaked === 0);
   } finally {
+    last = await beacons(adapter.gateway);
     packets = capture.stop().packets;
     openServers();
   }
-  const recorded = beaconSeen(packets, own, adapter.gateway, mark);
-  check('запись шла всё время проверки', recorded, recorded ? '' : 'строкам об утечках ниже верить нельзя');
+  const { ok: recorded, text } = recordedAll(packets, own, adapter.gateway, first, last);
+  check('запись шла всё время проверки', recorded, recorded ? '' : `${text}; строкам об утечках ниже верить нельзя`);
   // В «Только выбранные» node идёт без VPN, но его DNS всё равно не должен уйти открытым.
   const plain = marked(packets, own, base, from, Date.now()).filter((p) => p.port === 53);
   check('адреса сайтов открытым текстом не ушли', recorded && plain.length === 0, plain.length ? `ушло: ${summary(plain)}` : '');
@@ -1199,6 +1217,97 @@ async function outage(mode, base, adapter, servers) {
   check('таймер сессии не сбросился', again?.since === on.since);
   const node = await externalIp();
   check('внешний IP у node', mode === 'except' ? node !== null && node !== base.ip : node === base.ip, mode === 'except' ? 'не ваш' : 'ваш');
+}
+
+/** Тестовая сборка: служба молчит на вопросы Windows о сайтах, как если бы ей мешала другая программа. */
+async function muteDns(on) {
+  const answer = await ask({ cmd: 'mute_dns', on });
+  if (answer.type !== 'ok') throw new Error('служба не знает команды mute_dns. Установите свежую тестовую сборку из release/');
+}
+
+/**
+ * VPN работает, а Windows через службу адресов сайтов не получает: служба должна заметить это до
+ * «Защищено» и пустить DNS прямо через VPN. Ядро при этом меняется дважды подряд, поэтому
+ * Kill Switch включён, а трафик записываем.
+ */
+async function testDeaf(config, base, adapter) {
+  say('\n«Приложения»: служба не отвечает Windows на DNS, Kill Switch включён');
+  const LINE = 'пускаем её DNS прямо через VPN';
+  const noticed = (from) => serviceLog().some((line) => Number(line.split(' ')[0]) * 1000 >= from - 1000 && line.includes(LINE));
+  try {
+    await killSwitch(true);
+    await chooseApps('except', [CURL]);
+    const on = await connect('s1', config);
+    check('подключение', on.ok, on.ok ? '' : `ошибка: ${on.error}`);
+    if (!on.ok) return;
+    const own = ownAddresses();
+    const capture = startCapture();
+    const from = Date.now();
+    let packets = [];
+    let [first, last] = [[], []];
+    let quiet = () => {};
+    let deaf = false;
+    try {
+      first = await beacons(adapter.gateway);
+      quiet = spray('8.8.8.8');
+      await muteDns(true);
+      const xray = xrayPid(servicePid());
+      if (xray) spawnSync('taskkill.exe', ['/F', '/PID', String(xray)], { stdio: 'ignore' });
+      await sleep(700);
+      let now = null;
+      while (!deaf && now?.state !== 'on' && Date.now() - from < 45000) { await sleep(200); now = await status(); deaf = noticed(from); }
+    } finally {
+      quiet();
+      const again = await waitFor((s) => s.state === 'on', 60);
+      check('VPN вернулся с тем же выбором', again?.state === 'on' && again?.split?.mode === 'except');
+      check('таймер сессии не сбросился', again?.since === on.since);
+      last = await beacons(adapter.gateway);
+      packets = capture.stop().packets;
+    }
+    check('служба заметила помеху и пустила DNS прямо через VPN', deaf);
+    const recorded = recordedAll(packets, own, adapter.gateway, first, last);
+    const found = marked(packets, own, base, from, Date.now());
+    check('пробные запросы мимо VPN не ушли', recorded.ok && found.length === 0, found.length ? `ушло: ${summary(found)}` : recorded.text);
+    if (!deaf) return;
+    await checkSplit(base, 'except');
+
+    say('\n«Приложения»: то же, только curl');
+    await changeApps('only', [CURL], on.since);
+    await checkSplit(base, 'only');
+
+    await disconnect();
+    await muteDns(false);
+    const second = Date.now();
+    const clean = await connect('s1', config);
+    check('помехи нет: DNS снова идёт через службу', clean.ok && !noticed(second), clean.ok ? '' : `ошибка: ${clean.error}`);
+  } finally {
+    try { await muteDns(false); } catch { /* службы нет: перезапуск это и так отменяет */ }
+    try { await chooseApps('except', []); } catch { /* службы нет */ }
+    await disconnect();
+    try { await killSwitch(false); } catch { /* службы нет */ }
+  }
+}
+
+/** Только обрыв сервера с выбором программ: `modes` — какие режимы проверять. */
+async function testOutages(sub, base, modes) {
+  const config = sub.vless ?? sub.hysteria ?? sub.balancer;
+  if (!config || !fs.existsSync(CURL)) return check('есть сервер и curl для проверки обрыва', null, 'пропущено');
+  const adapter = realAdapter();
+  const servers = [...await sub.ips(config)];
+  try {
+    await chooseApps(modes[0], [CURL]);
+    const result = await connect('s1', config);
+    check('подключение', result.ok, result.ok ? '' : `ошибка: ${result.error}`);
+    if (!result.ok) return;
+    await killSwitch(true);
+    for (const mode of modes) await outage(mode, base, adapter, servers);
+  } finally {
+    openServers();
+    try { await chooseApps('except', []); } catch { /* службы нет */ }
+    await disconnect();
+    try { await killSwitch(false); } catch { /* службы нет */ }
+  }
+  check('«Отключить» снимает блокировку', filterCount() === 0 && (await status()).blocked === false);
 }
 
 async function testApps(sub, base) {
@@ -1235,7 +1344,8 @@ async function testApps(sub, base) {
     const own = ownAddresses();
     const capture = startCapture();
     const from = Date.now();
-    const mark = await beacon(adapter.gateway);
+    const first = await beacons(adapter.gateway);
+    let last = [];
     const quiet = spray('8.8.8.8');
     let packets = [];
     try {
@@ -1249,11 +1359,12 @@ async function testApps(sub, base) {
       check('у программ прежняя дорога', roads.ok, roads.text);
     } finally {
       quiet();
+      last = await beacons(adapter.gateway);
       packets = capture.stop().packets;
     }
-    const recorded = beaconSeen(packets, own, adapter.gateway, mark);
+    const recorded = recordedAll(packets, own, adapter.gateway, first, last);
     const found = marked(packets, own, base, from, Date.now());
-    check('пробные запросы мимо VPN не ушли', recorded && found.length === 0, recorded ? (found.length ? `ушло: ${summary(found)}` : '') : 'запись не видит пакетов');
+    check('пробные запросы мимо VPN не ушли', recorded.ok && found.length === 0, found.length ? `ушло: ${summary(found)}` : recorded.text);
 
     for (const mode of ['except', 'only']) await outage(mode, base, adapter, servers);
   } finally {
@@ -1262,6 +1373,7 @@ async function testApps(sub, base) {
     await disconnect();
     try { await killSwitch(false); } catch { /* службы нет */ }
   }
+  await testDeaf(config, base, adapter);
   check('«Отключить» снимает блокировку', filterCount() === 0 && (await status()).blocked === false);
   check('внешний IP снова ваш', (await externalIp()) === base.ip);
   say('  Выбор, сделанный в самом приложении, проверка не меняет.');
@@ -1496,6 +1608,16 @@ async function main() {
   // node scripts/live-test.mjs apps — только «Приложения».
   if (process.argv[2] === 'apps') {
     await testApps(sub, base);
+    say('\nВ конце');
+    check('интернет работает как до проверки', (await externalIp()) === base.ip);
+    return;
+  }
+
+  // node scripts/live-test.mjs outage [only|except] — только обрыв сервера с выбором программ.
+  if (process.argv[2] === 'outage') {
+    const mode = process.argv[3];
+    if (mode && !['only', 'except'].includes(mode)) throw new Error('после outage можно написать only или except');
+    await testOutages(sub, base, mode ? [mode] : ['except', 'only']);
     say('\nВ конце');
     check('интернет работает как до проверки', (await externalIp()) === base.ip);
     return;

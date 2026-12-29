@@ -309,11 +309,19 @@ function check(file) {
   const best = real.find(isBest);
   if (real.length) console.log(`\nАВТОМАТИЧЕСКИ\n  ⚡  ${app.bestLocation.ru}${best ? '' : `   (хоста с таким названием нет, берём первый сервер: ${parseRemark(real[0].remarks).title})`}`);
   console.log(`\n${section.toUpperCase()}`);
+  // Секции, которых в панели нет (config/app.json → subsections): печатаем после своей секции.
+  let here = null, parts = new Map();
+  const flush = () => {
+    for (const [part, lines] of parts) console.log(`\n${part.ru.toUpperCase()}\n${lines.join('\n')}`);
+    parts = new Map();
+  };
   for (const cfg of subs) {
     const r = parseRemark(cfg.remarks ?? '');
     if (r.type === 'section') {
+      flush();
       const known = app.sections.find((s) => new RegExp(s.match, 'iu').test(r.title));
       section = known?.ru ?? r.title;
+      here = known?.id ?? null;
       console.log(`\n${section.toUpperCase()}${known ? '' : '   (нет в config/app.json: покажем как есть)'}`);
       continue;
     }
@@ -325,10 +333,15 @@ function check(file) {
     const list = proxies(cfg);
     const kinds = [...new Set(list.map((o) => PROTOCOLS[o.protocol] ?? o.protocol))].join(', ');
     const balancer = cfg.routing?.balancers?.length ? ` · балансер, серверов: ${list.length}` : '';
-    console.log(`  ${r.country ?? '--'}  ${r.title}${r.markers.length ? '  [' + r.markers.join(', ') + ']' : ''}  · ${kinds}${balancer}`);
+    const part = app.subsections.find((s) => s.from === here && new RegExp(s.match, 'iu').exec(r.title)?.index === 0);
+    const title = (part && r.title.replace(new RegExp(part.match, 'iu'), '').trim()) || r.title;
+    const line = `  ${r.country ?? '--'}  ${title}${r.markers.length ? '  [' + r.markers.join(', ') + ']' : ''}  · ${kinds}${balancer}`;
+    if (part) parts.set(part, [...(parts.get(part) ?? []), line]);
+    else console.log(line);
     if (!r.country) noFlag.push(r.title);
     r.unknown.forEach((u) => unknown.add(u));
   }
+  flush();
   console.log(`\nСерверов: ${servers}`);
 
   const problems = [];

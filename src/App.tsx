@@ -1,8 +1,9 @@
 // Корень интерфейса: язык, тема, вид (телефон или ПК), переходы, панель разработчика.
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { detectLocale, I18nContext, makeI18n } from './i18n';
 import { detectPlatform, setSystemBars } from './platform';
 import { AboutScreen } from './screens/AboutScreen';
+import { AppearanceScreen } from './screens/AppearanceScreen';
 import { AppsScreen } from './screens/AppsScreen';
 import { HomeScreen } from './screens/HomeScreen';
 import { KeyScreen, type KeyLink } from './screens/KeyScreen';
@@ -11,35 +12,23 @@ import { ServersScreen } from './screens/ServersScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { DevPanel } from './shell/DevPanel';
 import { DesktopShell, PhoneShell, tabsFor } from './shell/Shell';
-import { LayoutContext, useNarrow, type Layout } from './state/hooks';
+import { serversOnHome } from './state/appearance';
+import { LayoutContext, useNarrow, useResolvedTheme, type Layout } from './state/hooks';
 import { RouterContext, useHistoryRouter } from './state/router';
 import { useClient, useSnapshot, VpnContext } from './vpn/context';
 import type { MockControls } from './vpn/mock';
-import type { Theme, VpnClient } from './vpn/types';
+import type { Palette, Theme, VpnClient } from './vpn/types';
 
-function useDarkSystem(): boolean {
-  const [dark, setDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
-  useEffect(() => {
-    const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const onChange = () => {
-      setDark(mq.matches);
-    };
-    mq.addEventListener('change', onChange);
-    return () => {
-      mq.removeEventListener('change', onChange);
-    };
-  }, []);
-  return dark;
-}
-
-function useApplyTheme(theme: Theme) {
-  const systemDark = useDarkSystem();
-  const resolved = theme === 'system' ? (systemDark ? 'dark' : 'light') : theme;
-  useEffect(() => {
-    document.documentElement.dataset.theme = resolved;
-    document.documentElement.style.colorScheme = resolved;
+function useApplyTheme(theme: Theme, palette: Palette) {
+  const resolved = useResolvedTheme(theme);
+  // До первой отрисовки: иначе при запуске мелькнула бы чёрно-белая палитра.
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.dataset.theme = resolved;
+    root.dataset.palette = palette;
+    root.style.colorScheme = resolved;
     setSystemBars(resolved === 'light');
-  }, [resolved]);
+  }, [resolved, palette]);
 }
 
 function Screens({ dev }: { dev: MockControls | null }): ReactElement {
@@ -56,6 +45,7 @@ function Screens({ dev }: { dev: MockControls | null }): ReactElement {
   }, []);
   const { go } = router;
   const client = useClient();
+  const withList = serversOnHome(snap.settings, layout);
 
   // Ссылка absvpn:// из бота: ключ сразу в поле. Ключа ещё нет — проверяем сами;
   // ключ уже есть — открываем «Заменить ключ», и человек подтверждает замену.
@@ -76,7 +66,7 @@ function Screens({ dev }: { dev: MockControls | null }): ReactElement {
     [client, go],
   );
 
-  // Клавиатура на ПК: Ctrl+1…4 — разделы, Ctrl+Shift+D — панель разработчика.
+  // Клавиатура на ПК: Ctrl+1…4 — разделы по порядку, Ctrl+Shift+D — панель разработчика.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!e.ctrlKey || e.altKey || e.metaKey) return;
@@ -85,7 +75,7 @@ function Screens({ dev }: { dev: MockControls | null }): ReactElement {
         openDev();
         return;
       }
-      const tab = /^Digit[1-9]$/.test(e.code) ? tabsFor(layout.platform)[Number(e.code.slice(5)) - 1] : undefined;
+      const tab = /^Digit[1-9]$/.test(e.code) ? tabsFor(layout.platform, withList)[Number(e.code.slice(5)) - 1] : undefined;
       if (tab && !e.shiftKey && snap.key) {
         e.preventDefault();
         go(tab.screen);
@@ -95,7 +85,7 @@ function Screens({ dev }: { dev: MockControls | null }): ReactElement {
     return () => {
       window.removeEventListener('keydown', onKey);
     };
-  }, [go, openDev, snap.key, layout.platform]);
+  }, [go, openDev, snap.key, layout.platform, withList]);
 
   // Пришли на главную с экрана ключа или из раздела: нажатой кнопки больше нет, и фокус потерялся.
   // Ставим его на главную кнопку, чтобы Enter и читалка экрана продолжали с неё. При запуске — нет:
@@ -121,9 +111,14 @@ function Screens({ dev }: { dev: MockControls | null }): ReactElement {
     content = <KillSwitchScreen />;
   } else if (router.screen === 'about') {
     content = <AboutScreen />;
+  } else if (router.screen === 'appearance' && layout.kind === 'phone') {
+    content = <AppearanceScreen />;
   } else {
     const screen =
-      router.screen === 'servers' ? (
+      // На компьютере — внутри раздела: видно, как меняется меню слева.
+      router.screen === 'appearance' ? (
+        <AppearanceScreen />
+      ) : router.screen === 'servers' && !withList ? (
         <ServersScreen />
       ) : router.screen === 'apps' ? (
         <AppsScreen />
@@ -157,7 +152,7 @@ function Localized({ dev }: { dev: MockControls | null }): ReactElement {
   const { settings } = useSnapshot();
   const locale = settings.language === 'system' ? detectLocale(navigator.languages) : settings.language;
   const i18n = useMemo(() => makeI18n(locale), [locale]);
-  useApplyTheme(settings.theme);
+  useApplyTheme(settings.theme, settings.palette);
   useEffect(() => {
     document.documentElement.lang = locale;
   }, [locale]);

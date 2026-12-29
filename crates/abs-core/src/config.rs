@@ -40,6 +40,10 @@ pub struct AppConfig {
     pub best_location: BestLocation,
     pub default_section: Localized,
     pub sections: Vec<Section>,
+    /// Секции, которых в панели нет: серверы с общим началом названия.
+    pub subsections: Vec<Subsection>,
+    /// Серверы для мобильного интернета. Скрывает их интерфейс (`src/state/servers.ts`).
+    pub lte: BestLocation,
     pub markers: Vec<Marker>,
     /// Правила для сайтов вместо правил панели (`routing`). Действует первый подходящий профиль.
     pub routing: Vec<Profile>,
@@ -100,6 +104,20 @@ pub struct Section {
     pub en: String,
 }
 
+/// Часть секции `from` под своим заголовком.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Subsection {
+    pub id: String,
+    /// id секции из `sections`, из которой уходят серверы.
+    pub from: String,
+    /// Начало названия сервера. На экране его нет: об этом говорит заголовок.
+    #[serde(rename = "match")]
+    pub pattern: String,
+    pub ru: String,
+    pub en: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Marker {
@@ -135,6 +153,8 @@ pub struct Profile {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Probe {
     pub url: String,
+    /// Второй сайт проверки туннеля: хватает любого из двух. Серверы сверяем только по `url`.
+    pub reserve_url: String,
     pub timeout_sec: u32,
     pub parallel: u32,
 }
@@ -217,6 +237,22 @@ mod tests {
     fn bundled_config_parses() {
         let config = AppConfig::bundled().map_err(|e| e.to_string());
         assert!(config.is_ok(), "{config:?}");
+    }
+
+    /// Второй сайт — запасной, только если он другой, а подменить ответ по дороге нельзя.
+    #[test]
+    fn probe_sites_are_different_and_encrypted() {
+        let Ok(AppConfig { probe, .. }) = AppConfig::bundled() else {
+            panic!("bundled config")
+        };
+        let host = |url: &str| {
+            url.strip_prefix("https://")?
+                .split('/')
+                .next()
+                .map(String::from)
+        };
+        let (main, reserve) = (host(&probe.url), host(&probe.reserve_url));
+        assert!(main.is_some() && reserve.is_some() && main != reserve);
     }
 
     #[test]

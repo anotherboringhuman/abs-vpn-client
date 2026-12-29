@@ -62,6 +62,8 @@ type Resolver = Box<dyn Fn(&[u8]) -> Option<Vec<u8>> + Send + Sync>;
 struct Shared {
     password: Secret<String>,
     open: AtomicBool,
+    /// Живая проверка: молчим, как если бы мешала другая программа.
+    muted: AtomicBool,
     asked: AtomicBool,
     clients: AtomicUsize,
     questions: AtomicUsize,
@@ -108,6 +110,7 @@ impl Door {
         let shared = Arc::new(Shared {
             password: crate::probing::password()?,
             open: AtomicBool::new(false),
+            muted: AtomicBool::new(false),
             asked: AtomicBool::new(false),
             clients: AtomicUsize::new(0),
             questions: AtomicUsize::new(0),
@@ -134,6 +137,11 @@ impl Door {
     /// `true` — дверь была в другом положении.
     pub fn set_open(&self, open: bool) -> bool {
         self.shared.open.swap(open, Ordering::SeqCst) != open
+    }
+
+    /// Только для живой проверки в тестовой сборке: дверь не отвечает совсем.
+    pub fn mute(&self, on: bool) {
+        self.shared.muted.store(on, Ordering::SeqCst);
     }
 
     /// Сколько запросов получили ответ, остались без него и не поместились с прошлого вопроса.
@@ -359,6 +367,9 @@ fn reply(writer: &Mutex<TcpStream>, answer: &[u8]) -> Result<()> {
 
 /// Дверь закрыта — отвечает раздел `dns` из подписки, открыта — настоящие серверы мимо VPN.
 fn answer(shared: &Shared, query: &[u8]) -> Option<Vec<u8>> {
+    if shared.muted.load(Ordering::SeqCst) {
+        return None;
+    }
     if let Some(answer) = panel(shared, query) {
         return Some(answer);
     }
@@ -715,6 +726,12 @@ mod tests {
         assert_eq!(who(knock(&door, &password, HERE)), Some(PANEL));
         assert!(!door.asked());
         assert_eq!(door.tally(), [0, 0, 0], "наружу не спрашивали");
+
+        // Живая проверка: дверь молчит, даже когда VPN работает.
+        door.mute(true);
+        assert!(knock(&door, &password, HERE).is_none());
+        door.mute(false);
+        assert_eq!(who(knock(&door, &password, HERE)), Some(PANEL));
 
         works.store(false, Ordering::SeqCst);
         std::thread::scope(|scope| {

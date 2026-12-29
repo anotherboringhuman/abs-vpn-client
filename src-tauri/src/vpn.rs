@@ -46,6 +46,22 @@ pub enum Theme {
     Dark,
 }
 
+/// Цвета интерфейса (`src/design/palettes.css`): у каждой палитры есть светлый и тёмный вид.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Palette {
+    Ocean,
+    Forest,
+    Lilac,
+    Amber,
+    Rose,
+    /// Чёрно-белая. Она же — вместо незнакомой из более новой версии: из-за цвета остальные
+    /// настройки сбрасываться не должны.
+    #[default]
+    #[serde(other)]
+    Classic,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Language {
@@ -63,6 +79,15 @@ pub struct Settings {
     pub kill_switch: bool,
     pub launch_at_startup: bool,
     pub theme: Theme,
+    pub palette: Palette,
+    /// Кнопка «Обновить подписку» на главной.
+    pub refresh_on_home: bool,
+    /// Компьютер: список серверов на главной, отдельной вкладки нет.
+    pub servers_on_home: bool,
+    /// Список серверов одним рядом, быстрые сверху.
+    pub sort_by_ping: bool,
+    /// Что не показывать в списке серверов: `best`, `lte` и id секций (`src/state/servers.ts`).
+    pub hidden_servers: Vec<String>,
     pub language: Language,
     /// Какие приложения идут через VPN. Пока только Android.
     pub apps: Apps,
@@ -71,10 +96,16 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            auto_connect: true,
+            // Приложение запускается вместе с Windows, а включать ли VPN, решает человек.
+            auto_connect: false,
             kill_switch: false,
             launch_at_startup: true,
             theme: Theme::System,
+            palette: Palette::Classic,
+            refresh_on_home: false,
+            servers_on_home: false,
+            sort_by_ping: false,
+            hidden_servers: Vec::new(),
             language: Language::System,
             apps: Apps::default(),
         }
@@ -88,6 +119,11 @@ pub struct SettingsPatch {
     kill_switch: Option<bool>,
     launch_at_startup: Option<bool>,
     theme: Option<Theme>,
+    palette: Option<Palette>,
+    refresh_on_home: Option<bool>,
+    servers_on_home: Option<bool>,
+    sort_by_ping: Option<bool>,
+    hidden_servers: Option<Vec<String>>,
     language: Option<Language>,
     apps: Option<Apps>,
 }
@@ -192,6 +228,8 @@ pub enum Command {
     Update(SettingsPatch),
     /// Приложение подключается само, если есть ключ: при запуске и когда служба вернулась.
     AutoConnect,
+    /// Android: сохранить выбранный сервер для плитки и виджетов, не подключаясь.
+    Stage,
     /// Рассказать службе про Kill Switch и выбор приложений: она только что запустилась
     /// и настроек не знает.
     SyncService,
@@ -226,6 +264,8 @@ pub struct Facts {
     pub since: Option<u64>,
     pub error: Option<ErrorCode>,
     pub reason: Option<ErrorCode>,
+    /// id выбранной локации.
+    pub id: String,
     /// Название и id выбранной локации.
     pub server: String,
     pub settings: Settings,
@@ -494,6 +534,7 @@ impl Vpn {
             since: shown.since,
             error: shown.error,
             reason: shown.reason,
+            id: id.unwrap_or_else(|| BEST_ID.into()),
             server,
             settings: state.store.settings.clone(),
             apps: shown.apps,
@@ -555,18 +596,22 @@ impl Vpn {
                 Lang::En => best.en.clone(),
             });
         }
-        self.sub.server_name(id)
+        self.sub.server_name(id, lang)
     }
 
-    /// Надписи для уведомления и плитки Android: те же тексты, что в трее.
+    /// Надписи для уведомления, плитки и виджетов Android: те же тексты, что в трее.
     fn labels(&self, id: &str) -> Labels {
         let lang = self.lang();
         let on = i18n::text(lang, "tray.on");
+        let server = self.server_title(id, lang);
         Labels {
-            on: match self.server_title(id, lang) {
-                Some(server) => on.replace("{server}", &server),
+            on: match &server {
+                Some(server) => on.replace("{server}", server),
                 None => on.replace(" · {server}", ""),
             },
+            server: server.unwrap_or_default(),
+            connect: i18n::text(lang, "tray.connect"),
+            failed: i18n::text(lang, "android.failed"),
             connecting: i18n::text(lang, "tray.connecting"),
             off: i18n::text(lang, "tray.off"),
             disconnect: i18n::text(lang, "tray.disconnect"),
@@ -614,6 +659,7 @@ impl Vpn {
                     self.connect(Who::App, false);
                 }
             }
+            Command::Stage => self.stage(),
             Command::SyncService => {
                 let settings = self.state().store.settings.clone();
                 if let Err(e) = self.app.abs_vpn().tunnel_kill_switch(settings.kill_switch) {
@@ -820,11 +866,43 @@ impl Vpn {
         self.changed();
         if active {
             self.connect(Who::Human, false);
+        } else {
+            self.stage();
         }
+    }
+
+    /// Android: плитка и виджеты включают VPN без приложения, из сохранённого запуска. VPN выключен,
+    /// а сервер, язык или подписка поменялись — сохраняем заново, иначе включился бы прошлый сервер.
+    fn stage(&self) {
+        if !cfg!(target_os = "android")
+            || connection(&self.state()).state != "off"
+            // Подготовка читает геобазы целиком: дождёмся новой подписки и сделаем один раз.
+            || self.sub.refreshing()
+        {
+            return;
+        }
+        let id = self.selected().unwrap_or_else(|| BEST_ID.to_string());
+        let Some(config) = self.sub.server_config(&id) else {
+            return;
+        };
+        let labels = self.labels(&id);
+        let saved = self
+            .app
+            .abs_vpn()
+            .tunnel_stage(&id, &config, &self.config, &labels);
+        if let Err(e) = saved {
+            log::write(&format!("сервер для плитки и виджетов не сохранился: {e}"));
+        }
+    }
+
+    /// Android: предложить поставить виджет на рабочий стол.
+    pub fn pin_widget(&self, kind: &str) -> bool {
+        self.app.abs_vpn().pin_widget(kind)
     }
 
     fn update_settings(&self, patch: SettingsPatch) {
         let (kill_switch, startup) = (patch.kill_switch, patch.launch_at_startup);
+        let language = patch.language.is_some();
         let mut old_apps = None;
         {
             let mut state = self.state();
@@ -841,6 +919,21 @@ impl Vpn {
             if let Some(v) = patch.theme {
                 settings.theme = v;
             }
+            if let Some(v) = patch.palette {
+                settings.palette = v;
+            }
+            if let Some(v) = patch.refresh_on_home {
+                settings.refresh_on_home = v;
+            }
+            if let Some(v) = patch.servers_on_home {
+                settings.servers_on_home = v;
+            }
+            if let Some(v) = patch.sort_by_ping {
+                settings.sort_by_ping = v;
+            }
+            if let Some(v) = patch.hidden_servers {
+                settings.hidden_servers = v;
+            }
             if let Some(v) = patch.language {
                 settings.language = v;
             }
@@ -850,6 +943,9 @@ impl Vpn {
             self.save(&state.store);
         }
         self.changed();
+        if language {
+            self.stage();
+        }
         if let Some(old) = old_apps
             // Служба Windows не отвечает: выбор она получит, когда вернётся.
             && !(cfg!(windows) && self.state().status.is_none())
@@ -1137,6 +1233,7 @@ mod tests {
             lost: false,
         };
         let mut state = State::default();
+        state.store.settings.auto_connect = true;
         // Запуск приложения: служба ответила в первый раз.
         assert_eq!(observe(&mut state, None), next(false, false));
         assert_eq!(observe(&mut state, off()), next(true, true));
@@ -1161,9 +1258,8 @@ mod tests {
         observe(&mut state, None);
         assert_eq!(observe(&mut state, on()), next(true, false));
 
-        // Автоподключение выключено.
+        // Автоподключение выключено, как после установки.
         let mut state = State::default();
-        state.store.settings.auto_connect = false;
         assert_eq!(observe(&mut state, off()), next(true, false));
     }
 
@@ -1260,10 +1356,33 @@ mod tests {
         let store: Store =
             serde_json::from_str(r#"{"settings":{"theme":"dark"},"extra":1}"#).unwrap_or_default();
         assert_eq!(store.settings.theme, Theme::Dark);
-        assert!(store.settings.auto_connect && !store.settings.kill_switch);
+        // Сама программа запускается с Windows, а VPN не включает, пока не попросят.
+        assert!(store.settings.launch_at_startup && !store.settings.auto_connect);
+        assert!(!store.settings.kill_switch);
+        // Файл 1.0.0: выбор человека остаётся, новых настроек в нём нет.
+        let old = r#"{"settings":{"autoConnect":true,"killSwitch":true,"launchAtStartup":false,"theme":"dark","language":"ru","apps":{"mode":"except","except":[],"only":[]}},"selectedId":"s1"}"#;
+        let old = load(Ok(old.into()));
+        assert!(old.settings.auto_connect && old.settings.kill_switch);
+        assert_eq!(old.selected_id.as_deref(), Some("s1"));
+        assert_eq!(old.settings.palette, Palette::Classic);
+        assert!(old.settings.hidden_servers.is_empty() && !old.settings.servers_on_home);
+        // Палитра из более новой версии остальных настроек не сбрасывает.
+        let newer = load(Ok(
+            r#"{"settings":{"palette":"neon","autoConnect":true}}"#.into()
+        ));
+        assert_eq!(newer.settings.palette, Palette::Classic);
+        assert!(newer.settings.auto_connect);
         assert_eq!(store.selected_id, None);
         let text = serde_json::to_string(&Settings::default()).unwrap_or_default();
-        assert!(text.contains(r#""autoConnect":true"#) && text.contains(r#""language":"system""#));
+        assert!(text.contains(r#""autoConnect":false"#) && text.contains(r#""language":"system""#));
+        assert!(text.contains(r#""palette":"classic""#) && text.contains(r#""hiddenServers":[]"#));
+        let look = r#"{"palette":"ocean","refreshOnHome":true,"serversOnHome":true,"sortByPing":true,"hiddenServers":["lte"]}"#;
+        let look: SettingsPatch = serde_json::from_str(look).unwrap_or_default();
+        assert_eq!(look.palette, Some(Palette::Ocean));
+        assert_eq!(
+            look.hidden_servers.as_deref(),
+            Some(&["lte".to_string()][..])
+        );
         assert!(serde_json::from_str::<SettingsPatch>(r#"{"theme":"light"}"#).is_ok());
         assert!(serde_json::from_str::<SettingsPatch>(r#"{"path":"x"}"#).is_err());
         // Выбор приложений: в файле прошлой версии его нет, из интерфейса приходит целиком.

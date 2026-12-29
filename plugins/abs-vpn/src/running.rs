@@ -105,6 +105,20 @@ pub fn processes() -> BTreeMap<u32, Process> {
 
 /// Кто кого запустил: номер программы и номер запустившей.
 fn parents() -> Vec<(u32, u32)> {
+    snapshot(|entry| (entry.th32ProcessID, entry.th32ParentProcessID))
+}
+
+/// Имена файлов всех работающих программ и служб маленькими буквами, без папок.
+pub fn names() -> BTreeSet<String> {
+    let name = |entry: &PROCESSENTRY32W| {
+        let name = &entry.szExeFile;
+        let len = name.iter().position(|c| *c == 0).unwrap_or(name.len());
+        String::from_utf16_lossy(&name[..len]).to_lowercase()
+    };
+    snapshot(name).into_iter().collect()
+}
+
+fn snapshot<T>(take: impl Fn(&PROCESSENTRY32W) -> T) -> Vec<T> {
     let mut list = Vec::new();
     // SAFETY: обычный вызов; снимок закрываем ниже один раз.
     let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
@@ -118,7 +132,7 @@ fn parents() -> Vec<(u32, u32)> {
     // SAFETY: снимок открыт, размер записи указан в ней самой.
     let mut more = unsafe { Process32FirstW(snapshot, &raw mut entry) } != 0;
     while more {
-        list.push((entry.th32ProcessID, entry.th32ParentProcessID));
+        list.push(take(&entry));
         // SAFETY: то же.
         more = unsafe { Process32NextW(snapshot, &raw mut entry) } != 0;
     }
@@ -222,6 +236,16 @@ fn windows() -> BTreeSet<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Windows называет и саму проверку, и системные службы, к которым доступа нет.
+    #[test]
+    fn names_of_running_programs_are_read() {
+        let names = names();
+        let own = std::env::current_exe().ok();
+        let own = own.and_then(|p| Some(p.file_name()?.to_string_lossy().to_lowercase()));
+        assert!(own.is_some_and(|own| names.contains(&own)));
+        assert!(names.contains("services.exe"));
+    }
 
     fn process(parent: u32, path: &str, started: u64, window: bool) -> Process {
         Process {

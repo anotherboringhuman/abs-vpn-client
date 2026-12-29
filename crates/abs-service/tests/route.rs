@@ -424,6 +424,36 @@ fn owner_lists_work_for_every_kind_of_server() {
     }
 }
 
+/// По сайтам проверки решаем, что VPN работает: ни одно правило не должно пускать их мимо.
+#[test]
+fn probe_sites_go_through_the_vpn() {
+    let app = app();
+    // Адреса — декабрь 2026.
+    let sites = [
+        (&app.probe.url, [142, 251, 156, 120]),
+        (&app.probe.reserve_url, [104, 16, 132, 229]),
+    ];
+    std::thread::scope(|scope| {
+        for (url, ip) in sites {
+            let app = &app;
+            scope.spawn(move || {
+                let host = url.split('/').nth(2).unwrap_or_default();
+                let Some(query) = Query::new(host, Ipv4Addr::from(ip)) else {
+                    panic!("{url}")
+                };
+                for (name, config) in variants() {
+                    let source = Secret::new(config);
+                    let hits = match routing::check_now(&Paths::workspace(), app, &source, &query) {
+                        Ok(hits) => hits,
+                        Err(e) => panic!("{name} {host}: {e:?}"),
+                    };
+                    assert_eq!(hits[0].exit, Exit::Vpn, "{name} {host}");
+                }
+            });
+        }
+    });
+}
+
 /// `geoip:ru` нет в базах RoscomVPN: заменяется на `geoip:direct`. Правило с незнакомой
 /// категорией убирается, и подписка с ней всё равно работает.
 #[test]

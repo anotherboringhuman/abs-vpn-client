@@ -18,6 +18,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use abs_core::apps::{Choice, Mode as Choosing, Split};
+use abs_core::diagnosis::{Findings, MARK, Outcome};
 use abs_core::geo::GeoBases;
 use abs_core::ipc::{Request, RequestError, Response, valid_server_id};
 use abs_core::prepare::{self, prepare};
@@ -98,6 +99,11 @@ pub trait Platform: Send + Sync + 'static {
     fn probes(&self) -> String {
         String::new()
     }
+    /// Что проходит через туннель, а что нет: для отчёта в поддержку. `None` — адаптера нет.
+    fn examine(&self) -> Option<Findings>;
+    /// Получает ли Windows адреса сайтов, если спрашивает не той дорогой, которую проверяет
+    /// `probe`. `None` — дорога та же.
+    fn windows_dns(&self) -> Option<Outcome>;
     /// Закрыть интернет мимо VPN или обновить правила для нынешнего адаптера. Не вышло —
     /// прежние правила остаются как были.
     fn block(&self) -> Result<(), String>;
@@ -278,6 +284,9 @@ struct Shared<P: Platform> {
     filters: Mutex<()>,
     /// VPN перестал отвечать и с тех пор не работал, сколько бы раз ни запускали ядро.
     limp: AtomicBool,
+    /// Через службу Windows адресов сайтов не получает: DNS идёт прямо через VPN. Цена — при обрыве
+    /// VPN новые сайты не откроются и у программ без VPN.
+    straight: AtomicBool,
     /// За это время ядро уже перезапускали в прежней сети: второй раз не поможет.
     retried: AtomicBool,
 }
@@ -302,6 +311,9 @@ enum Start<C> {
     Portal,
     /// Ядро остановлено и нужно новое: поменяли выбор программ или сменилась сеть.
     Again,
+    /// VPN отвечает, а Windows через службу адресов сайтов не получает. Ядро ещё работает: пока оно
+    /// есть, собираем конфиг с прямой дорогой.
+    Deaf(C),
     Failed(TunnelError),
 }
 
@@ -325,6 +337,8 @@ struct Plan {
     split: Option<Split>,
     /// Условия, по которым ядро узнаёт выбранные программы.
     programs: Vec<String>,
+    /// Адреса сайтов Windows спрашивает через службу (`spare`), а не прямо у раздела `dns`.
+    detour: bool,
 }
 
 /// Состояние сети: `moment` меняется с каждым сообщением Windows, `others` — если оно не о нашем
@@ -563,9 +577,39 @@ impl<P: Platform> Shared<P> {
 
     /// VPN не отвечает: адреса сайтов программам без VPN даёт запасной DNS.
     fn lost(&self, plan: &Plan) {
-        if plan.split.is_some() {
+        if plan.detour {
             self.limp.store(true, Ordering::SeqCst);
             self.platform.open_spare(true);
+        }
+    }
+
+    /// Пишет в журнал, почему не подключились: вывод, ответы, из которых он сделан, и что сказало
+    /// само ядро. `found` пуст — ответов не дождались.
+    fn explain(&self, core: &P::Core, found: Option<Option<Findings>>) {
+        match found {
+            None => {}
+            Some(None) => self
+                .platform
+                .log(&format!("{MARK}адаптер VPN в Windows так и не появился")),
+            Some(Some(found)) => {
+                self.platform.log(&format!("{MARK}{}", found.verdict()));
+                self.platform
+                    .log(&format!("через VPN: {}", found.details()));
+            }
+        }
+        // Предупреждения об устаревших настройках ядро пишет при каждом запуске: сбой не о них.
+        let output = core.output();
+        let said: Vec<&str> = output
+            .iter()
+            .map(String::as_str)
+            .filter(|line| line.contains("[Warning]") || line.contains("[Error]"))
+            .filter(|line| !line.contains("deprecated"))
+            .collect();
+        if let Some(last) = said.last() {
+            self.platform.log(&format!(
+                "ядро: предупреждений {}, последнее: {last}",
+                said.len()
+            ));
         }
     }
 
@@ -692,8 +736,11 @@ impl<P: Platform> Shared<P> {
         let mut stirred: Option<Instant> = None;
         let (mut told, mut let_in) = (false, false);
         let mut gate: Option<Answer<Gate>> = None;
+        let mut check: Option<Answer<Option<Findings>>> = None;
         let race = Arc::new(Race::default());
         let mut sent: Option<Instant> = None;
+        // VPN ответил: когда и что говорит дорога, которой адреса сайтов спрашивает Windows.
+        let mut won: Option<(Duration, Answer<Option<Outcome>>)> = None;
         loop {
             if !self.current(generation) {
                 self.stop(generation, &mut core);
@@ -705,14 +752,38 @@ impl<P: Platform> Shared<P> {
             }
             // Раньше проверки ядра: ответило и тут же упало — это уже сбой, а не неудачный запуск.
             if let Some(seen) = race.won() {
-                self.recovered();
+                let (took, windows) = won.get_or_insert_with(|| {
+                    let took = begun.elapsed();
+                    // Запасной DNS молчит, иначе он ответил бы вместо VPN.
+                    self.recovered();
+                    let windows = if plan.detour {
+                        self.ask(P::windows_dns)
+                    } else {
+                        Answer::known(None)
+                    };
+                    (took, windows)
+                });
+                let gone = core.exited();
+                if !gone && !windows.ready() {
+                    if !self.sleep_until(generation, self.timing.poll, |_| windows.ready()) {
+                        self.stop(generation, &mut core);
+                        return Start::Cancelled;
+                    }
+                    continue;
+                }
+                if !gone && let Some(Some(Err(why))) = windows.take() {
+                    self.platform.log(&format!(
+                        "Windows не получает адреса сайтов через службу ({why}): пускаем её DNS прямо через VPN"
+                    ));
+                    return Start::Deaf(core);
+                }
                 let steps = clock.map_or_else(String::new, |clock| {
                     let (ready, turn) = (clock.ready.as_millis(), clock.turn.as_millis());
                     format!("подготовка {ready}, остановка прежнего ядра {turn}, ")
                 });
                 self.platform.log(&format!(
                     "время, мс: {steps}ядро и ответ через VPN {}{}",
-                    begun.elapsed().as_millis(),
+                    took.as_millis(),
                     self.platform.probes()
                 ));
                 return Start::Ready(core, seen);
@@ -745,6 +816,7 @@ impl<P: Platform> Shared<P> {
                     .filter(|gate| *gate != Gate::Closed);
                 // Пока сеть думает над ответом, запросы через туннель продолжаются.
                 gate = Some(early.map_or_else(|| self.ask(P::gate), Answer::known));
+                check = Some(self.ask(P::examine));
             }
             // Ответ через VPN важнее: сеть, которая просит войти, его бы не пропустила.
             let portal = gate.as_ref().and_then(Answer::take) == Some(Gate::Portal);
@@ -753,11 +825,14 @@ impl<P: Platform> Shared<P> {
                 return Start::Portal;
             }
             let late = begun.elapsed() >= self.timing.ready;
-            if late && !(apart && let_in) {
+            if late && let Some(check) = check.take() {
                 self.platform.log(&format!(
                     "запрос через туннель не прошёл за отведённое время{}",
                     self.platform.probes()
                 ));
+                self.explain(&core, check.take());
+            }
+            if late && !(apart && let_in) {
                 self.stop(generation, &mut core);
                 return Start::Failed(TunnelError::ServerDown);
             }
@@ -857,6 +932,7 @@ impl<P: Platform> Shared<P> {
                     choice: choice.clone(),
                     split: None,
                     programs: Vec::new(),
+                    detour: false,
                 });
             };
             self.platform.log(&format!("ядро не приняло конфиг: {why}"));
@@ -874,7 +950,10 @@ impl<P: Platform> Shared<P> {
         let (home, packages, spare) = (
             self.platform.home(),
             self.platform.packages(),
-            self.platform.spare(),
+            // Через службу Windows ответов не получает: спрашивает прямо у раздела `dns`.
+            (!self.straight.load(Ordering::SeqCst))
+                .then(|| self.platform.spare())
+                .flatten(),
         );
         let here = Here {
             home: &home,
@@ -883,11 +962,16 @@ impl<P: Platform> Shared<P> {
         };
         let mut config = config.clone();
         match split::apply(&mut config, choice, &here) {
-            Ok(split) => split.map(|split| Plan {
-                config: Secret::new(config.to_string()),
-                choice: choice.clone(),
-                split: Some(split),
-                programs: split::programs(choice, &packages).0,
+            Ok(split) => split.map(|split| {
+                let config = config.to_string();
+                Plan {
+                    choice: choice.clone(),
+                    split: Some(split),
+                    programs: split::programs(choice, &packages).0,
+                    // Владелец мог настроить DNS сам, тогда служба не вмешивается.
+                    detour: config.contains(split::SPARE_LINK_TAG),
+                    config: Secret::new(config),
+                }
             }),
             Err(why) => {
                 self.platform
@@ -967,6 +1051,11 @@ impl<P: Platform> Shared<P> {
         mode: Mode,
     ) {
         let begun = Instant::now();
+        // Новое подключение пробует дорогу через службу заново: то, что мешало, могли выключить.
+        // Смена локации при включённом VPN — нет: лишний перезапуск ядра прервал бы связь.
+        if !mode.ongoing {
+            self.straight.store(false, Ordering::SeqCst);
+        }
         let Some(mut plan) = self.config(generation, server, source, mode) else {
             return;
         };
@@ -1033,6 +1122,14 @@ impl<P: Platform> Shared<P> {
                     continue;
                 }
                 Start::Failed(error) => Some(error),
+                Start::Deaf(mut core) => {
+                    self.straight.store(true, Ordering::SeqCst);
+                    let new = self.config(generation, server, source, again);
+                    self.stop(generation, &mut core);
+                    let Some(new) = new else { return };
+                    plan = new;
+                    continue;
+                }
                 Start::Ready(mut core, seen) => {
                     if self.protect(generation).is_err() {
                         // Обещали закрыть интернет и не смогли: не притворяемся, что защищено.
@@ -1439,6 +1536,7 @@ impl<P: Platform> Engine<P> {
                 checking: Mutex::new(()),
                 filters: Mutex::new(()),
                 limp: AtomicBool::new(false),
+                straight: AtomicBool::new(false),
                 retried: AtomicBool::new(false),
             }),
         }
@@ -1673,11 +1771,13 @@ impl<P: Platform> Engine<P> {
             }),
             Request::SignIn {} => self.sign_in(),
             Request::Status {} | Request::Watch {} => Response::Status(self.status()),
-            Request::Version {} | Request::Probe { .. } | Request::Route { .. } => {
-                Response::Error {
-                    code: RequestError::Unsupported,
-                }
-            }
+            // `Route` и `MuteDns` в тестовой сборке обрабатывает канал, в настоящем релизе их нет.
+            Request::Version {}
+            | Request::Probe { .. }
+            | Request::Route { .. }
+            | Request::MuteDns { .. } => Response::Error {
+                code: RequestError::Unsupported,
+            },
         }
     }
 }
@@ -1739,6 +1839,12 @@ mod tests {
         adapter_new: bool,
         /// Конфиг, с которым запущено последнее ядро.
         config: String,
+        /// Что ответит разбор сбоя и дорога, которой спрашивает Windows.
+        findings: Option<Findings>,
+        windows_dns: Option<Outcome>,
+        /// Сколько эта дорога молчит и спрашивали ли её.
+        windows_hangs: Duration,
+        windows_asked: bool,
         /// Флаг «убей текущее ядро снаружи».
         crash: Option<Arc<AtomicBool>>,
         log: Vec<String>,
@@ -1931,6 +2037,21 @@ mod tests {
                 Probe::NotYet
             }
         }
+        fn examine(&self) -> Option<Findings> {
+            self.state().findings.clone()
+        }
+        fn windows_dns(&self) -> Option<Outcome> {
+            let hang = {
+                let mut state = self.state();
+                state.windows_asked = true;
+                state.windows_hangs
+            };
+            std::thread::sleep(hang);
+            let state = self.state();
+            let detour = state.config.contains(split::SPARE_LINK_TAG);
+            assert!(!state.spare_open, "запасной DNS ответил бы вместо VPN");
+            state.windows_dns.clone().filter(|_| detour)
+        }
         fn cleanup(&self) {
             self.cleanups.fetch_add(1, Ordering::SeqCst);
         }
@@ -2007,7 +2128,10 @@ mod tests {
     fn connect_as(engine: &Engine<Arc<Fake>>, server: &str, patient: bool) -> Response {
         engine.handle(Request::Connect {
             server: server.into(),
-            config: Secret::new(json!({ "outbounds": [{ "protocol": "vless" }] })),
+            config: Secret::new(json!({
+                "outbounds": [{ "protocol": "vless" }],
+                "dns": { "servers": ["https://dns.google/dns-query"] },
+            })),
             patient,
         })
     }
@@ -2018,6 +2142,15 @@ mod tests {
 
     fn on(engine: &Engine<Arc<Fake>>) -> Status {
         wait(engine, |s| s.state == TunnelState::On)
+    }
+
+    /// Ждёт того, о чём состояние не говорит: например, строки в журнале.
+    fn wait_for(done: impl Fn() -> bool) {
+        let begun = Instant::now();
+        while !done() {
+            assert!(begun.elapsed() < Duration::from_secs(5), "не дождались");
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     /// Ждёт состояния, в котором `done` верно.
@@ -2107,6 +2240,126 @@ mod tests {
             2,
             "первое подключение не повторяем"
         );
+    }
+
+    /// Не подключились — в журнале вывод и ответы, из которых он сделан.
+    #[test]
+    fn a_failure_is_explained_in_the_log() {
+        let fake = Arc::new(Fake::default());
+        fake.state().plan = [Run::Silent, Run::Silent].into();
+        let engine = engine(&fake);
+        connect(&engine, "best");
+        off_with(&engine, TunnelError::ServerDown);
+        let said = |fake: &Arc<Fake>, text: &str| {
+            let log = &fake.state().log;
+            log.iter().filter(|line| line.contains(text)).count()
+        };
+        assert_eq!(
+            said(&fake, "разбор: адаптер VPN в Windows так и не появился"),
+            1
+        );
+
+        fake.state().findings = Some(Findings {
+            dns: Some(Ok(())),
+            site: Some(Err("TLS: соединение закрыто".into())),
+            ..Findings::default()
+        });
+        connect(&engine, "best");
+        // Ответы служба пишет второй строкой, сразу за выводом.
+        wait_for(|| said(&fake, "сайт проверки — нет (TLS: соединение закрыто)") == 1);
+        assert_eq!(said(&fake, "разбор: DNS через VPN отвечает"), 1);
+        off_with(&engine, TunnelError::ServerDown);
+    }
+
+    /// VPN отвечает, а Windows через службу адресов сайтов не получает: «Защищено» — только когда её
+    /// DNS пойдёт прямо через VPN. Выбор программ при этом действует.
+    #[test]
+    fn deaf_windows_gets_a_straight_road_to_dns() {
+        let fake = Arc::new(Fake::default());
+        fake.state().windows_dns = Some(Err("DNS: нет ответа".into()));
+        let engine = engine(&fake);
+        choose(&engine, Apps::Except, &[r"D:\Steam\"]);
+        connect(&engine, "best");
+        let status = on(&engine);
+        assert_eq!(status.split, split_of(Apps::Except, 1));
+        let roads = |fake: &Fake| {
+            let config = &fake.state().config;
+            [split::DIRECT_TAG, split::SPARE_LINK_TAG].map(|tag| config.contains(tag))
+        };
+        assert_eq!((fake.spawns(), roads(&fake)), (2, [true, false]));
+        let told = |fake: &Fake| {
+            let log = &fake.state().log;
+            let line = "Windows не получает адреса сайтов через службу (DNS: нет ответа)";
+            log.iter().filter(|l| l.contains(line)).count()
+        };
+        assert_eq!(told(&fake), 1);
+
+        // Сменили локацию: дорогу помним, лишнего перезапуска нет.
+        connect(&engine, "s2");
+        wait(&engine, |s| {
+            s.state == TunnelState::On && s.server.as_deref() == Some("s2")
+        });
+        assert_eq!((fake.spawns(), roads(&fake)), (3, [true, false]));
+
+        // Помеху убрали и подключились заново: DNS снова идёт через службу.
+        engine.disconnect();
+        wait(&engine, |s| s.state == TunnelState::Off);
+        fake.state().windows_dns = Some(Ok(()));
+        connect(&engine, "best");
+        on(&engine);
+        assert_eq!((fake.spawns(), roads(&fake)), (4, [true, true]));
+        assert_eq!(told(&fake), 1);
+        assert_eq!(fake.max_alive.load(Ordering::SeqCst), 1);
+        engine.shutdown();
+    }
+
+    /// Команду для живой проверки логика не знает: в настоящем релизе ответ будет таким.
+    #[test]
+    fn muting_dns_is_not_a_real_command() {
+        let engine = engine(&Arc::new(Fake::default()));
+        assert_eq!(
+            engine.handle(Request::MuteDns { on: true }),
+            Response::Error {
+                code: RequestError::Unsupported
+            }
+        );
+    }
+
+    /// То же с Kill Switch: интернет закрыт и пока ядро меняется.
+    #[test]
+    fn straight_road_does_not_open_the_kill_switch() {
+        let fake = Arc::new(Fake::default());
+        let engine = engine(&fake);
+        kill_switch(&engine, true);
+        choose(&engine, Apps::Except, &[r"D:\Steam\"]);
+        connect(&engine, "best");
+        on(&engine);
+        assert!(fake.blocked_now());
+        fake.state().windows_dns = Some(Err("DNS: нет ответа".into()));
+        fake.crash();
+        wait_for(|| {
+            assert!(fake.blocked_now(), "интернет открылся мимо VPN");
+            fake.spawns() == 3 && engine.status().state == TunnelState::On
+        });
+        assert!(!fake.state().config.contains(split::SPARE_LINK_TAG));
+        engine.shutdown();
+    }
+
+    /// Пока ждём дорогу DNS, «Отключить» действует сразу.
+    #[test]
+    fn slow_windows_dns_does_not_hold_the_button() {
+        let fake = Arc::new(Fake::default());
+        fake.state().windows_hangs = Duration::from_secs(2);
+        let engine = engine(&fake);
+        choose(&engine, Apps::Except, &[r"D:\Steam\"]);
+        connect(&engine, "best");
+        wait_for(|| fake.state().windows_asked);
+        assert_ne!(engine.status().state, TunnelState::On);
+        let begun = Instant::now();
+        engine.disconnect();
+        wait_for(|| fake.alive.load(Ordering::SeqCst) == 0);
+        assert!(begun.elapsed() < Duration::from_secs(1));
+        engine.shutdown();
     }
 
     #[test]

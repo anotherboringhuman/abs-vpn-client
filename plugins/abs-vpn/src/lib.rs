@@ -37,6 +37,8 @@ mod geo_jni;
 pub mod icon;
 #[cfg(windows)]
 mod installer;
+#[cfg(any(windows, test))]
+mod neighbours;
 #[cfg(windows)]
 mod programs;
 #[cfg(windows)]
@@ -272,6 +274,35 @@ impl<R: Runtime> AbsVpn<R> {
         }
     }
 
+    /// Android: сохранить выбранный сервер, не подключаясь, — его включат плитка и виджеты.
+    pub fn tunnel_stage(
+        &self,
+        server: &str,
+        config: &Secret<Value>,
+        app: &AppConfig,
+        labels: &Labels,
+    ) -> Result<()> {
+        #[cfg(target_os = "android")]
+        return android::stage(&self.handle, server, config, app, labels);
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = (server, config, app, labels);
+            Ok(())
+        }
+    }
+
+    /// Android: предложить человеку поставить виджет (`button` или `status`). `false` — рабочий
+    /// стол так не умеет, виджет ставят из его меню.
+    pub fn pin_widget(&self, kind: &str) -> bool {
+        #[cfg(target_os = "android")]
+        return android::pin_widget(&self.handle, kind);
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = kind;
+            false
+        }
+    }
+
     /// Какие приложения идут через VPN. Включённый VPN берёт выбор сразу: на экране недолго
     /// «Подключение», а если сервер в этот момент не ответил, VPN пробует дальше. Выключенный
     /// Android помнит выбор для плитки и перезагрузки, служба Windows — пока сама работает.
@@ -500,6 +531,15 @@ impl<R: Runtime> AbsVpn<R> {
     pub fn allow_background(&self) {
         #[cfg(target_os = "android")]
         android::allow_background(&self.handle);
+    }
+
+    /// Работающие программы, которые вмешиваются в сеть: для отчёта в поддержку. Только из нашего
+    /// списка, остальные не называем. На Android список программ не просим.
+    pub fn neighbours(&self) -> Vec<&'static str> {
+        #[cfg(windows)]
+        return neighbours::known(&running::names(), windows_pipe::driver_works);
+        #[cfg(not(windows))]
+        Vec::new()
     }
 
     /// Язык системы: `ru`, `en` или что-то другое двумя буквами.

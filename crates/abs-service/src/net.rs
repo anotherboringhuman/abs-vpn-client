@@ -10,8 +10,9 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
-use abs_core::dns;
-use abs_probe::Target;
+use abs_core::diagnosis::{Findings, Outcome};
+use abs_core::{AppConfig, dns};
+use abs_probe::{Target, why};
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, StreamOwned};
 use socket2::{Domain, Protocol, Socket, Type};
@@ -54,6 +55,10 @@ pub const TUN_DNS: Ipv4Addr = Ipv4Addr::new(1, 1, 1, 1);
 const STEP: Duration = Duration::from_secs(3);
 /// Через столько повторяем вопрос DNS, на который не ответили.
 const DNS_AGAIN: Duration = Duration::from_millis(500);
+/// Вопрос DNS не ушёл: адаптер ещё поднимается. Сайт тут ни при чём.
+const UNSENT: &str = "DNS: отправка";
+/// Сайт проверки молчит столько — спрашиваем и второй.
+const RESERVE_AFTER: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone)]
 pub struct Adapter {
@@ -644,9 +649,9 @@ fn resolve(
     .unwrap_or(1);
     let query = dns::query(id, host).ok_or("DNS: странное имя")?;
     let socket = UdpSocket::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0))
-        .map_err(|e| format!("DNS: сокет ({})", e.kind()))?;
+        .map_err(|e| format!("DNS: сокет ({})", why(&e)))?;
     bind_to_interface(socket.as_raw_socket(), index)
-        .map_err(|e| format!("DNS: привязка к адаптеру ({})", e.kind()))?;
+        .map_err(|e| format!("DNS: привязка к адаптеру ({})", why(&e)))?;
     let deadline = Instant::now() + timeout;
     let mut buffer = [0u8; 1500];
     // Туннель только что поднялся, и первый вопрос теряется: спрашиваем ещё раз, а не ждём весь срок.
@@ -654,10 +659,10 @@ fn resolve(
         let left = deadline.saturating_duration_since(Instant::now());
         socket
             .set_read_timeout(Some(left.clamp(Duration::from_millis(1), DNS_AGAIN)))
-            .map_err(|e| format!("DNS: {}", e.kind()))?;
+            .map_err(|e| format!("DNS: {}", why(&e)))?;
         socket
             .send_to(&query, server)
-            .map_err(|e| format!("DNS: отправка ({})", e.kind()))?;
+            .map_err(|e| format!("{UNSENT} ({})", why(&e)))?;
         match socket.recv_from(&mut buffer) {
             Ok((len, _)) => {
                 return dns::answer(id, &buffer[..len])
@@ -666,7 +671,7 @@ fn resolve(
             Err(e)
                 if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock)
                     && Instant::now() < deadline => {}
-            Err(e) => return Err(format!("DNS: нет ответа ({})", e.kind())),
+            Err(e) => return Err(format!("DNS: {}", why(&e))),
         }
     }
 }
@@ -687,11 +692,11 @@ fn status(mut stream: impl Read + Write, target: &Target) -> Result<u16, String>
     );
     stream
         .write_all(request.as_bytes())
-        .map_err(|e| format!("HTTP: отправка ({})", e.kind()))?;
+        .map_err(|e| format!("HTTP: отправка ({})", why(&e)))?;
     let mut head = [0u8; 12];
     stream
         .read_exact(&mut head)
-        .map_err(|e| format!("HTTP: нет ответа ({})", e.kind()))?;
+        .map_err(|e| format!("HTTP: нет ответа ({})", why(&e)))?;
     std::str::from_utf8(&head)
         .ok()
         .filter(|text| text.starts_with("HTTP/1."))
@@ -707,7 +712,6 @@ fn is_204(stream: impl Read + Write, target: &Target) -> Result<(), String> {
     }
 }
 
-/// Соединение, привязанное к адаптеру.
 /// Соединение через адаптер с номером `index`: мимо него не пойдёт, даже если адаптера уже нет.
 pub fn connect(
     index: u32,
@@ -716,18 +720,34 @@ pub fn connect(
     timeout: Duration,
 ) -> Result<TcpStream, String> {
     let socket = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP))
-        .map_err(|e| format!("TCP: сокет ({})", e.kind()))?;
+        .map_err(|e| format!("TCP: сокет ({})", why(&e)))?;
     bind_to_interface(socket.as_raw_socket(), index)
-        .map_err(|e| format!("TCP: привязка к адаптеру ({})", e.kind()))?;
+        .map_err(|e| format!("TCP: привязка к адаптеру ({})", why(&e)))?;
     socket
         .connect_timeout(&SocketAddr::from((ip, port)).into(), timeout)
-        .map_err(|e| format!("TCP: соединение ({})", e.kind()))?;
+        .map_err(|e| format!("TCP: соединение ({})", why(&e)))?;
     let stream = TcpStream::from(socket);
     stream
         .set_read_timeout(Some(timeout))
         .and_then(|()| stream.set_write_timeout(Some(timeout)))
-        .map_err(|e| format!("TCP: {}", e.kind()))?;
+        .map_err(|e| format!("TCP: {}", why(&e)))?;
     Ok(stream)
+}
+
+/// Шифрованное соединение. Рукопожатие — отдельно от запроса: в журнале видно, на чём оборвалось.
+fn secure(
+    mut stream: TcpStream,
+    name: ServerName<'static>,
+    tls: &Arc<ClientConfig>,
+) -> Result<StreamOwned<ClientConnection, TcpStream>, String> {
+    let mut connection =
+        ClientConnection::new(Arc::clone(tls), name).map_err(|_| "TLS: не настроился")?;
+    while connection.is_handshaking() {
+        connection
+            .complete_io(&mut stream)
+            .map_err(|e| format!("TLS: {}", why(&e)))?;
+    }
+    Ok(StreamOwned::new(connection, stream))
 }
 
 /// Запрос к сайту проверки по его адресу через адаптер с номером `index`.
@@ -743,13 +763,111 @@ fn visit(
         return is_204(stream, target);
     }
     let name = ServerName::try_from(target.host.clone()).map_err(|_| "TLS: странное имя")?;
-    let connection =
-        ClientConnection::new(Arc::clone(tls), name).map_err(|_| "TLS: не настроился")?;
-    is_204(StreamOwned::new(connection, stream), target)
+    is_204(secure(stream, name, tls)?, target)
+}
+
+/// Другой сайт — по адресу, поэтому DNS ему не нужен. Тот же, у кого через VPN спрашиваем имена.
+fn visit_other(index: u32, tls: &Arc<ClientConfig>) -> Outcome {
+    let target = Target {
+        host: TUN_DNS.to_string(),
+        port: 443,
+        path: "/".into(),
+        tls: true,
+    };
+    let stream = connect(index, TUN_DNS, target.port, STEP)?;
+    let name = ServerName::from(IpAddr::V4(TUN_DNS));
+    // Что именно ответил сайт, неважно: соединение прошло туда и обратно.
+    status(secure(stream, name, tls)?, &target).map(|_| ())
+}
+
+/// Доходят ли до DNS запросы той дорогой, которой спрашивает Windows. Хватает адреса любого
+/// из сайтов проверки: дорога у них одна. Не дольше одного шага, вопросы за это время повторяются.
+pub fn windows_dns(index: u32, sites: &Sites) -> Outcome {
+    let (send, answers) = mpsc::channel();
+    for site in [&sites.main, &sites.reserve] {
+        let (send, host) = (send.clone(), site.host.clone());
+        let _ = std::thread::Builder::new()
+            .name("windows-dns".into())
+            .spawn(move || {
+                let _ = send.send(resolve(index, (TUN_DNS, 53).into(), &host, STEP));
+            });
+    }
+    drop(send);
+    let mut last = Err("DNS: нет ответа".into());
+    for answer in answers {
+        last = answer.map(|_| ());
+        if last.is_ok() {
+            break;
+        }
+    }
+    last
+}
+
+/// Что проходит через туннель, а что нет: для журнала, когда подключиться не вышло. Все запросы
+/// привязаны к адаптеру, мимо VPN не уходит ничего. `split` — Windows спрашивает раздел `dns`
+/// другой дорогой. Занимает не больше четырёх шагов.
+pub fn examine(road: &Road, split: bool, sites: &Sites, known: Option<Ipv4Addr>) -> Findings {
+    let (index, tls, target) = (road.index, &road.tls, &sites.main);
+    let plain = Target {
+        port: 80,
+        tls: false,
+        ..target.clone()
+    };
+    std::thread::scope(|scope| {
+        let windows = split.then(|| scope.spawn(|| windows_dns(index, sites)));
+        let other = scope.spawn(|| visit_other(index, tls));
+        let reserve = scope.spawn(|| open(road, &sites.reserve, None, STEP).map(|_| ()));
+        let found = resolve(index, (road.dns, 53).into(), &target.host, STEP);
+        let ip = found.as_ref().ok().copied().or(known);
+        let main = ip.map(|ip| {
+            let plain = &plain;
+            (
+                scope.spawn(move || visit(index, ip, target, tls, STEP)),
+                scope.spawn(move || visit(index, ip, plain, tls, STEP)),
+            )
+        });
+        let end = |thread: std::thread::ScopedJoinHandle<'_, Outcome>| {
+            thread.join().unwrap_or_else(|_| Err("сбой".into()))
+        };
+        let (site, plain) = main.map_or((None, None), |(a, b)| (Some(end(a)), Some(end(b))));
+        Findings {
+            dns: Some(found.map(|_| ())),
+            windows: windows.map(end),
+            site,
+            reserve: Some(end(reserve)),
+            plain,
+            other: Some(end(other)),
+        }
+    })
+}
+
+/// Сайты, по которым видно, что туннель работает. Хватает любого: один могут не открывать сервер,
+/// сеть или программа на компьютере, а VPN при этом исправен.
+#[derive(Debug, Clone)]
+pub struct Sites {
+    pub main: Target,
+    pub reserve: Target,
+}
+
+impl Sites {
+    pub fn new(app: &AppConfig) -> Option<Self> {
+        Some(Self {
+            main: Target::parse(&app.probe.url)?,
+            reserve: Target::parse(&app.probe.reserve_url)?,
+        })
+    }
+}
+
+/// Какой дорогой идут запросы: номер нашего адаптера и где за ним отвечает раздел `dns`.
+#[derive(Clone)]
+pub struct Road {
+    pub index: u32,
+    pub dns: Ipv4Addr,
+    pub tls: Arc<ClientConfig>,
 }
 
 /// Запрос через туннель прошёл.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Passed {
     /// Адрес сайта: он пригодится, когда спросить будет негде (`gate`), и для следующей проверки.
     pub ip: Ipv4Addr,
@@ -757,41 +875,84 @@ pub struct Passed {
     pub dns: Duration,
     /// Сколько ждали всего.
     pub total: Duration,
+    /// Ответил второй сайт: почему не первый.
+    pub instead: Option<String>,
 }
 
-/// Настоящий запрос через адаптер с номером `index`: имя через DNS туннеля и HTTP. Нужны оба ответа.
+/// Настоящий запрос через туннель. Первый сайт отказал или молчит секунду — спрашиваем и второй,
+/// засчитываем любой. Второй на DNS тратит только оставшееся время: если через VPN не проходит
+/// ничего, ответ «нет» приходит так же быстро, как с одним сайтом.
+pub fn probe(road: &Road, sites: &Sites, known: Option<Ipv4Addr>) -> Result<Passed, String> {
+    let begun = Instant::now();
+    let (send, answers) = mpsc::channel();
+    let ask = |site: &Target, known: Option<Ipv4Addr>, reserve: bool| {
+        let (send, road, site) = (send.clone(), road.clone(), site.clone());
+        let left = STEP.saturating_sub(begun.elapsed()).max(DNS_AGAIN);
+        std::thread::Builder::new()
+            .name("probe-one".into())
+            .spawn(move || {
+                let _ = send.send((reserve, open(&road, &site, known, left)));
+            })
+            .map_err(|e| format!("поток: {}", e.kind()))
+    };
+    ask(&sites.main, known, false)?;
+    let mut why = match answers.recv_timeout(RESERVE_AFTER) {
+        Ok((_, Ok(passed))) => return Ok(passed),
+        // Второй сайт ответил бы следом, и журнал винил бы первый. Повторят и так: `Race`.
+        Ok((_, Err(why))) if why.starts_with(UNSENT) => return Err(why),
+        Ok((_, Err(why))) => Some(why),
+        Err(_) => None,
+    };
+    let _ = ask(&sites.reserve, None, true);
+    drop(send);
+    for (reserve, answer) in answers {
+        match answer {
+            Ok(passed) if reserve => {
+                return Ok(Passed {
+                    total: begun.elapsed(),
+                    instead: Some(why.unwrap_or_else(|| "ещё не ответил".into())),
+                    ..passed
+                });
+            }
+            Ok(passed) => return Ok(passed),
+            Err(first) if !reserve => why = Some(first),
+            Err(_) => {}
+        }
+    }
+    Err(why.unwrap_or_else(|| "HTTP: нет ответа".into()))
+}
+
+/// Один сайт: имя через DNS туннеля и HTTP. Нужны оба ответа. `patience` — сколько ждать DNS.
 ///
 /// `known` — адрес сайта с прошлого раза: с ним HTTP не ждёт ответа DNS, и проверка вдвое короче.
 /// DNS назвал другой адрес — спрашиваем и по нему, а засчитываем первый удачный ответ.
-pub fn probe(
-    index: u32,
-    dns: Ipv4Addr,
+fn open(
+    road: &Road,
     target: &Target,
-    tls: &Arc<ClientConfig>,
-    timeout: Duration,
     known: Option<Ipv4Addr>,
+    patience: Duration,
 ) -> Result<Passed, String> {
-    let (begun, timeout) = (Instant::now(), timeout.min(STEP));
+    let begun = Instant::now();
     let (send, answers) = mpsc::channel();
     let ask = |ip: Ipv4Addr| {
-        let (send, target, tls) = (send.clone(), target.clone(), Arc::clone(tls));
+        let (send, target, road) = (send.clone(), target.clone(), road.clone());
         std::thread::Builder::new()
             .name("probe-site".into())
             .spawn(move || {
-                let _ = send.send(visit(index, ip, &target, &tls, timeout));
+                let _ = send.send(visit(road.index, ip, &target, &road.tls, STEP));
             })
             .map_err(|e| format!("поток: {}", e.kind()))
     };
     if let Some(ip) = known {
         ask(ip)?;
     }
-    let ip = resolve(index, (dns, 53).into(), &target.host, timeout)?;
+    let ip = resolve(road.index, (road.dns, 53).into(), &target.host, patience)?;
     let waited = begun.elapsed();
     if known != Some(ip) {
         ask(ip)?;
     }
     drop(send);
-    // Ответов столько, сколько вопросов: каждый шаг в потоках ограничен `timeout`.
+    // Ответов столько, сколько вопросов: каждый шаг в потоках ограничен `STEP`.
     let mut last = String::from("HTTP: нет ответа");
     for answer in answers {
         match answer {
@@ -800,6 +961,7 @@ pub fn probe(
                     ip,
                     dns: waited,
                     total: begun.elapsed(),
+                    instead: None,
                 });
             }
             Err(why) => last = why,
@@ -961,6 +1123,172 @@ mod tests {
         assert_eq!(answer("HTTP/1.0 302 Found\r\n\r\n"), Ok(302));
         assert!(answer("SSH-2.0-OpenSSH_9.9\r\n").is_err());
         assert!(answer("").is_err());
+    }
+
+    /// Соединение приняли и тут же закрыли: в журнале видно, что оборвалось именно рукопожатие.
+    #[test]
+    fn a_cut_handshake_is_named() {
+        let Ok(server) = std::net::TcpListener::bind(("127.0.0.1", 0)) else {
+            panic!("порт")
+        };
+        let port = server.local_addr().map_or(0, |a| a.port());
+        let closes = std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = server.accept() {
+                let _ = stream.read(&mut [0u8; 4096]);
+                let _ = stream.shutdown(std::net::Shutdown::Both);
+            }
+        });
+        let (Ok(tls), Some(mut target)) = (
+            abs_probe::tls_config(),
+            Target::parse("https://example.com/generate_204"),
+        ) else {
+            panic!("настройка")
+        };
+        target.port = port;
+        let answer = visit(0, Ipv4Addr::LOCALHOST, &target, &tls, STEP);
+        assert_eq!(answer, Err("TLS: соединение закрыто".into()));
+        assert!(closes.join().is_ok());
+    }
+
+    /// Все запросы разбора по обычной сети: `cargo test -p abs-service -- --ignored examine`.
+    #[test]
+    #[ignore = "нужна сеть"]
+    fn examine_passes_on_a_working_network() {
+        let (Some(index), Ok(tls), Ok(app)) = (
+            default_interface(),
+            abs_probe::tls_config(),
+            AppConfig::bundled(),
+        ) else {
+            panic!("настройка")
+        };
+        let Some(sites) = Sites::new(&app) else {
+            panic!("сайты")
+        };
+        let road = Road {
+            index,
+            dns: TUN_DNS,
+            tls,
+        };
+        let found = examine(&road, true, &sites, None);
+        assert_eq!(
+            found.details(),
+            "DNS — да; DNS для Windows — да; сайт проверки — да; второй сайт проверки — да; первый без шифрования — да; другой сайт — да"
+        );
+        // Первый сайт закрыт, второй настоящий.
+        let closed = Sites {
+            main: site(cutting()),
+            ..sites
+        };
+        let answer = probe(&road, &closed, None);
+        assert!(
+            matches!(&answer, Ok(passed) if passed.instead.is_some()),
+            "{answer:?}"
+        );
+    }
+
+    fn listener() -> (std::net::TcpListener, u16) {
+        let Ok(server) = std::net::TcpListener::bind(("127.0.0.1", 0)) else {
+            panic!("порт")
+        };
+        let port = server.local_addr().map_or(0, |a| a.port());
+        (server, port)
+    }
+
+    /// Сайт на этом компьютере, без шифрования.
+    fn site(port: u16) -> Target {
+        Target {
+            host: "127.0.0.1".into(),
+            port,
+            path: "/generate_204".into(),
+            tls: false,
+        }
+    }
+
+    /// Принимает соединение и тут же закрывает.
+    fn cutting() -> u16 {
+        let (server, port) = listener();
+        std::thread::spawn(move || {
+            for mut stream in server.incoming().flatten() {
+                let _ = stream.read(&mut [0u8; 4096]);
+            }
+        });
+        port
+    }
+
+    /// Отвечает кодом `code`; второе число — сколько раз спросили.
+    fn answering(code: u16) -> (u16, Arc<AtomicU32>) {
+        let (server, port) = listener();
+        let asked = Arc::new(AtomicU32::new(0));
+        let count = Arc::clone(&asked);
+        std::thread::spawn(move || {
+            for mut stream in server.incoming().flatten() {
+                count.fetch_add(1, Ordering::SeqCst);
+                let _ = stream.read(&mut [0u8; 4096]);
+                let _ = stream.write_all(format!("HTTP/1.1 {code} X\r\n\r\n").as_bytes());
+            }
+        });
+        (port, asked)
+    }
+
+    /// Для проверки хватает любого из двух сайтов, но без ответа 204 не хватает ни одного.
+    #[test]
+    fn either_site_is_enough() {
+        let Ok(tls) = abs_probe::tls_config() else {
+            panic!("tls")
+        };
+        let road = Road {
+            index: 0,
+            dns: Ipv4Addr::LOCALHOST,
+            tls,
+        };
+        let ask = |main: u16, reserve: u16| {
+            let sites = Sites {
+                main: site(main),
+                reserve: site(reserve),
+            };
+            probe(&road, &sites, None).map(|passed| passed.instead)
+        };
+        let (good, _) = answering(204);
+        // Первый ответил: второй не беспокоим.
+        let (reserve, asked) = answering(204);
+        assert_eq!(ask(good, reserve), Ok(None));
+        assert_eq!(asked.load(Ordering::SeqCst), 0);
+        // Первый обрывается: отвечает второй, причина остаётся для журнала.
+        let instead = ask(cutting(), good);
+        assert!(
+            matches!(&instead, Ok(Some(why)) if why.starts_with("HTTP: ")),
+            "{instead:?}"
+        );
+        // Первый молчит: второго ждём секунду, а не весь срок.
+        let (_silent, port) = listener();
+        let begun = Instant::now();
+        assert_eq!(ask(port, good), Ok(Some("ещё не ответил".into())));
+        assert!(begun.elapsed() < STEP);
+        // Адаптер есть, а дороги через него ещё нет: вопрос DNS не ушёл, и второй сайт
+        // не спрашиваем, хотя он бы ответил. Адаптер 1 в Windows — сам компьютер.
+        let (reserve, asked) = answering(204);
+        let sites = Sites {
+            main: Target {
+                host: "example.com".into(),
+                ..site(good)
+            },
+            reserve: site(reserve),
+        };
+        let nowhere = Road {
+            index: 1,
+            dns: Ipv4Addr::new(192, 0, 2, 1),
+            ..road.clone()
+        };
+        let answer = probe(&nowhere, &sites, None);
+        assert!(
+            matches!(&answer, Err(why) if why.starts_with(UNSENT)),
+            "{answer:?}"
+        );
+        assert_eq!(asked.load(Ordering::SeqCst), 0);
+        // Чужая страница вместо 204 — не ответ, у обоих сайтов.
+        let (page, _) = answering(200);
+        assert_eq!(ask(page, page), Err("HTTP: ответ не 204".into()));
+        assert!(ask(cutting(), cutting()).is_err());
     }
 
     /// Первый вопрос потерялся: ответ на второй приходит сразу, а не через весь срок.

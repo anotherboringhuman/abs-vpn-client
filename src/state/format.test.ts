@@ -48,12 +48,14 @@ describe('format', () => {
   });
 
   it('ищет по-русски и по-английски', () => {
-    const de = { name: 'Германия LTE', country: 'de' };
+    const de = { name: 'Германия LTE', country: 'de', protocol: 'hysteria2' as const };
     expect(matchesQuery(de, 'герм')).toBe(true);
     expect(matchesQuery(de, 'Germ')).toBe(true);
     expect(matchesQuery(de, 'lte')).toBe(true);
+    // Слова «Hysteria» в названии больше нет, а искать по нему привыкли.
+    expect(matchesQuery(de, 'hyst')).toBe(true);
     expect(matchesQuery(de, 'франц')).toBe(false);
-    expect(matchesQuery({ name: 'Объединённые', country: null }, 'объединен')).toBe(true);
+    expect(matchesQuery({ name: 'Объединённые', country: null, protocol: null }, 'объединен')).toBe(true);
     expect(matchesQuery(de, '  ')).toBe(true);
   });
 });

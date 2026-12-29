@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Картинка в списке виджетов до Android 12: новее показывают саму разметку. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="250dp"
+    android:height="72dp"
+    android:viewportWidth="250"
+    android:viewportHeight="72">
+    <path
+        android:fillColor="@color/abs_widget_surface"
+        android:pathData="M24 0h202a24 24 0 0 1 24 24v24a24 24 0 0 1 -24 24h-202a24 24 0 0 1 -24 -24v-24a24 24 0 0 1 24 -24Z" />
+    <path
+        android:fillColor="@color/abs_widget_ink"
+        android:pathData="M24 23h92a4 4 0 0 1 0 8h-92a4 4 0 0 1 0 -8Z" />
+    <path
+        android:fillColor="@color/abs_widget_ink_2"
+        android:pathData="M23 43h64a3 3 0 0 1 0 6h-64a3 3 0 0 1 0 -6Z" />
+    <path
+        android:fillColor="@color/abs_widget_accent"
+        android:pathData="M210 12a24 24 0 1 0 0 48a24 24 0 1 0 0 -48Z" />
+    <group
+        android:translateX="198"
+        android:translateY="24">
+        <path
+            android:pathData="M12 3v8M6.3 6.8a8 8 0 1 0 11.4 0"
+            android:strokeWidth="2"
+            android:strokeColor="@color/abs_widget_on_accent"
+            android:strokeLineCap="round" />
+    </group>
+</vector>

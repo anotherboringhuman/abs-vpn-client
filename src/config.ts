@@ -26,6 +26,10 @@ export interface AppConfig {
   bestLocation: Localized & { match: string };
   defaultSection: Localized;
   sections: (Localized & { id: string; match: string })[];
+  /** Серверы секции `from`, чьё название начинается с `match`, — отдельная секция сразу после неё. Делит Rust. */
+  subsections: (Localized & { id: string; from: string; match: string })[];
+  /** Серверы для мобильного интернета: в списке их можно скрыть все разом, где бы они ни стояли. */
+  lte: Localized & { match: string };
   markers: (Localized & { id: string; emoji: string[] })[];
   /** Правила для сайтов вместо правил панели: применяет их только Rust (crates/abs-core/src/routing.rs). */
   routing: {
@@ -44,7 +48,8 @@ export interface AppConfig {
   dns: Record<string, unknown>;
   /** Замены категорий геобаз: `geoip:ru` → `geoip:direct`. */
   geoAliases: Record<string, string>;
-  probe: { url: string; timeoutSec: number; parallel: number };
+  /** `reserveUrl` — второй сайт проверки туннеля: хватает любого из двух. Серверы сверяем только по `url`. */
+  probe: { url: string; reserveUrl: string; timeoutSec: number; parallel: number };
 }
 
 export const config: AppConfig = raw;

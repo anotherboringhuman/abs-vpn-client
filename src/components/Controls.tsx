@@ -34,7 +34,7 @@ export interface SegmentedProps<T extends string> {
 }
 
 /** Стрелки переключают радиокнопки, фокус идёт следом. */
-function radioKeys<T extends string>(options: { value: T }[], value: T, onChange: ((value: T) => void) | undefined) {
+export function radioKeys<T extends string>(options: { value: T }[], value: T, onChange: ((value: T) => void) | undefined) {
   return (e: KeyboardEvent<HTMLDivElement>) => {
     const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
     if (!step) return;

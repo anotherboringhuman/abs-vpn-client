@@ -81,11 +81,11 @@ export function serverName(server: Pick<Server, 'name' | 'country'>, locale: Loc
   return server.name;
 }
 
-/** Поиск по названию на русском и английском, без учёта регистра и «ё». */
-export function matchesQuery(server: Pick<Server, 'name' | 'country'>, query: string): boolean {
+/** Поиск по названию на русском и английском и по протоколу, без учёта регистра и «ё». */
+export function matchesQuery(server: Pick<Server, 'name' | 'country' | 'protocol'>, query: string): boolean {
   const q = norm(query).trim();
   if (!q) return true;
-  const names = [server.name, serverName(server, 'en')];
+  const names = [server.name, serverName(server, 'en'), protocolName(server.protocol) ?? ''];
   if (server.country) names.push(countryName(server.country, 'ru') ?? '', countryName(server.country, 'en') ?? '');
   return names.some((n) => norm(n).includes(q));
 }

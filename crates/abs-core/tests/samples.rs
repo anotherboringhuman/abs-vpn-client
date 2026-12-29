@@ -187,6 +187,10 @@ fn rust_view(list: &ServerList, configs: &[Value]) -> Vec<(String, String)> {
                 .iter()
                 .find(|s| &s.id == id)
                 .map(|s| s.ru.clone())
+                .or_else(|| {
+                    let part = app.subsections.iter().find(|s| &s.id == id);
+                    part.map(|s| s.ru.clone())
+                })
                 .unwrap_or_default(),
             None if section.title.is_empty() => app.default_section.ru.clone(),
             None => section.title.clone(),

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="abs_widget_button">VPN button</string>
+    <string name="abs_widget_button_about">Turns the VPN on and off with one tap</string>
+    <string name="abs_widget_status">VPN and server</string>
+    <string name="abs_widget_status_about">VPN status, selected server and button</string>
+    <string name="abs_widget_off">Disconnected</string>
+    <string name="abs_widget_sample">Best location</string>
+    <string name="abs_widget_setup">Open the app and connect</string>
+</resources>

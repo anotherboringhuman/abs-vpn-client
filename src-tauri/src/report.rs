@@ -2,6 +2,7 @@
 //! и как чистится — `abs_core::report`. Отчёт всегда на русском: его читает поддержка.
 
 use abs_core::apps::{Mode, Split};
+use abs_core::diagnosis;
 use abs_core::key::Redactor;
 use abs_core::report::{Log, build, utc};
 use abs_core::state::TunnelState;
@@ -10,11 +11,27 @@ use tauri_plugin_abs_vpn::AbsVpnExt;
 
 use crate::latency::{Latency, Prober};
 use crate::subscription::now_ms;
-use crate::vpn::Vpn;
+use crate::vpn::{Settings, Vpn};
 use crate::{Sub, log};
 
 fn yes(on: bool) -> &'static str {
     if on { "да" } else { "нет" }
+}
+
+/// Что человек скрыл и переставил: «пропали серверы» иначе не отличить от сбоя. Всё как после
+/// установки — `None`, лишней строки в отчёте нет.
+fn look(settings: &Settings) -> Option<String> {
+    let mut parts = Vec::new();
+    if !settings.hidden_servers.is_empty() {
+        parts.push(format!("скрыто: {}", settings.hidden_servers.join(", ")));
+    }
+    if settings.sort_by_ping {
+        parts.push("серверы по задержке".into());
+    }
+    if settings.servers_on_home && cfg!(windows) {
+        parts.push("серверы на главной".into());
+    }
+    (!parts.is_empty()).then(|| parts.join("; "))
 }
 
 /// Сколько приложений выбрано. Каких — не пишем: это дело того, кто ими пользуется.
@@ -78,11 +95,13 @@ pub fn text(app: &AppHandle, sub: &Sub, prober: &Prober, vpn: &Vpn) -> Option<St
     let now = now_ms();
     let device = app.abs_vpn().device();
     let vpn = vpn.facts();
-    let build_kind = if app.config().identifier.ends_with(".test") {
-        " · тестовая"
-    } else {
-        ""
-    };
+    let mut build_kind = String::new();
+    if !env!("ABS_BUILD").is_empty() {
+        build_kind.push_str(concat!(" · сборка ", env!("ABS_BUILD")));
+    }
+    if app.config().identifier.ends_with(".test") {
+        build_kind.push_str(" · тестовая");
+    }
 
     let mut state = match vpn.state {
         None => "служба не отвечает".to_string(),
@@ -109,6 +128,13 @@ pub fn text(app: &AppHandle, sub: &Sub, prober: &Prober, vpn: &Vpn) -> Option<St
         count(|l| matches!(l, Latency::Ok { .. })),
         count(|l| matches!(l, Latency::Down)),
     );
+    // Отвечает ли выбранный сервер мимо VPN: сам он недоступен или мешает что-то на устройстве.
+    let checked = match latency.get(&vpn.id) {
+        Some(Latency::Ok { ms, .. }) => format!("отвечает, {ms} мс"),
+        Some(Latency::Down) => "не отвечает".into(),
+        Some(Latency::Checking) => "идёт".into(),
+        None => "не было".into(),
+    };
     let settings = &vpn.settings;
     let mut facts = vec![
         (
@@ -126,7 +152,7 @@ pub fn text(app: &AppHandle, sub: &Sub, prober: &Prober, vpn: &Vpn) -> Option<St
         // Без секунд: «10:04:05» очистка приняла бы за адрес IPv6.
         ("Время (UTC)", utc(now / 1000).chars().take(16).collect()),
         ("VPN", state),
-        ("Локация", vpn.server),
+        ("Локация", format!("{}; проверка: {checked}", vpn.server)),
         ("Подписка", sub.report(now)),
         ("Серверов", servers),
         (
@@ -149,7 +175,19 @@ pub fn text(app: &AppHandle, sub: &Sub, prober: &Prober, vpn: &Vpn) -> Option<St
         text.push_str(&format!("; у VPN стоит: {}", apps(vpn.apps)));
     }
     facts.push(("Приложения", text));
+    if let Some(text) = look(settings) {
+        facts.push(("Внешний вид", text));
+    }
     let (app_log, service) = (log::own_tail(), service_log());
+    if let Some((secs, verdict)) = diagnosis::last(&service) {
+        // Как и выше, без секунд и без года.
+        let time: String = utc(secs).chars().skip(5).take(11).collect();
+        facts.push(("Разбор сбоя", format!("{verdict} ({time})")));
+    }
+    let near = app.abs_vpn().neighbours();
+    if !near.is_empty() {
+        facts.push(("Рядом работают", near.join(", ")));
+    }
     let name = if cfg!(windows) { "служба" } else { "vpn" };
     Some(build(
         &redactor,
@@ -165,4 +203,21 @@ pub fn text(app: &AppHandle, sub: &Sub, prober: &Prober, vpn: &Vpn) -> Option<St
             },
         ],
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hidden_servers_are_reported() {
+        let mut settings = Settings::default();
+        assert_eq!(look(&settings), None);
+        settings.hidden_servers = vec!["lte".into(), "other".into()];
+        settings.sort_by_ping = true;
+        assert_eq!(
+            look(&settings).as_deref(),
+            Some("скрыто: lte, other; серверы по задержке")
+        );
+    }
 }

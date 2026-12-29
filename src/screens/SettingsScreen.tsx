@@ -12,7 +12,7 @@ import { formatAgo } from '../state/format';
 import { useLayout, useNow } from '../state/hooks';
 import { useRouter } from '../state/router';
 import { useClient, useSnapshot } from '../vpn/context';
-import type { AppsSplit, AppUpdate, LanguageSetting, Theme } from '../vpn/types';
+import type { AppsSplit, AppUpdate, LanguageSetting } from '../vpn/types';
 
 export function VersionText({ onSecretTap, withCore }: { onSecretTap: () => void; withCore: boolean }): ReactElement {
   const { t } = useI18n();
@@ -117,11 +117,6 @@ export function SettingsScreen({ onDevPanel }: { onDevPanel: () => void }): Reac
     if (await client.copyKey()) setCopied(true);
   };
 
-  const themes: { value: Theme; label: string }[] = [
-    { value: 'system', label: t('settings.theme.system') },
-    { value: 'light', label: t('settings.theme.light') },
-    { value: 'dark', label: t('settings.theme.dark') },
-  ];
   const languages: { value: LanguageSetting; label: string }[] = [
     { value: 'system', label: t('settings.language.system') },
     { value: 'ru', label: t('settings.language.ru') },
@@ -178,8 +173,8 @@ export function SettingsScreen({ onDevPanel }: { onDevPanel: () => void }): Reac
         )}
       </ListGroup>
 
-      <ListGroup title={t('settings.theme.title')} bare>
-        <Segmented label={t('settings.theme.title')} options={themes} value={settings.theme} onChange={(v) => { client.updateSettings({ theme: v }); }} />
+      <ListGroup title={t('settings.look')}>
+        <SettingRow icon="drop" title={t('appearance.title')} description={t(layout.platform === 'android' ? 'appearance.aboutPhone' : 'appearance.about')} onClick={() => { go('appearance'); }} />
       </ListGroup>
 
       <ListGroup title={t('settings.language.title')} bare>

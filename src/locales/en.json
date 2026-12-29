@@ -28,6 +28,7 @@
       "aria": "Server: {name}. Choose another"
     },
     "subscription": {
+      "updated": "Updated {ago}",
       "title": "Subscription",
       "activeUntil": "Active until {date}",
       "unlimited": "No expiry date",
@@ -90,6 +91,10 @@
       "title": "No servers yet",
       "action": "Update"
     },
+    "hidden": {
+      "title": "All servers are hidden",
+      "action": "Appearance"
+    },
     "down": {
       "title": "The selected server is not responding",
       "text": "You can still connect, but another location is a better choice"
@@ -135,12 +140,7 @@
         "apps": { "title": "Apps without the VPN will lose the internet", "text": "Some of your apps work without the VPN. With this setting on, your phone won’t let them reach the internet at all" }
       }
     },
-    "theme": {
-      "title": "Theme",
-      "system": "System",
-      "light": "Light",
-      "dark": "Dark"
-    },
+    "look": "Interface",
     "language": {
       "title": "Language",
       "system": "System",
@@ -183,6 +183,53 @@
       "failed": "The update failed. Try again or download the new version from the website",
       "action": "Update",
       "site": "Open website"
+    }
+  },
+  "appearance": {
+    "title": "Appearance",
+    "about": "Theme, colors, home screen and server list",
+    "aboutPhone": "Theme, colors, widgets and server list",
+    "widgets": {
+      "title": "Widgets",
+      "status": "VPN and server",
+      "statusText": "Status, selected server and button",
+      "button": "VPN button",
+      "buttonText": "Turns the VPN on and off with one tap",
+      "hint": "Tap to add a widget to your phone's home screen",
+      "manual": "Couldn't add it from here. Touch and hold an empty spot on the home screen, open “Widgets” and find ABS VPN"
+    },
+    "theme": {
+      "title": "Theme",
+      "system": "System",
+      "light": "Light",
+      "dark": "Dark"
+    },
+    "palette": {
+      "title": "Colors",
+      "classic": "Classic",
+      "ocean": "Ocean",
+      "forest": "Forest",
+      "lilac": "Lilac",
+      "amber": "Amber",
+      "rose": "Rose"
+    },
+    "home": {
+      "title": "Home screen",
+      "servers": "Servers on the home screen",
+      "serversText": "The list is next to the connect button, and the menu on the left shows only icons",
+      "refresh": "Subscription update",
+      "refreshText": "A button next to the subscription date",
+      "refreshAlready": "The button is already above the server list"
+    },
+    "list": {
+      "title": "Server list",
+      "sort": "Fastest first",
+      "sortText": "One list sorted by latency, without categories. Single servers instead of automatic LTE"
+    },
+    "show": {
+      "title": "Show in the list",
+      "hint": "If you hide the selected server, it stays selected",
+      "lte": "Servers for mobile data"
     }
   },
   "apps": {
@@ -285,7 +332,8 @@
   "android": {
     "channel": "VPN status",
     "except": "Selected apps work without the VPN",
-    "only": "Only selected apps use the VPN"
+    "only": "Only selected apps use the VPN",
+    "failed": "Couldn't connect"
   },
   "dev": {
     "title": "Developer panel",
@@ -303,7 +351,7 @@
     "list": "Server list",
     "listDesign": "As in design",
     "listExtended": "Everything else",
-    "listLong": "73 rows",
+    "listLong": "As in the subscription",
     "listLoading": "Loading",
     "listEmpty": "Empty",
     "connect": "Next connection",

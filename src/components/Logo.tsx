@@ -13,8 +13,10 @@ export function Mark({ height = 30 }: { height?: number }): ReactElement {
   );
 }
 
-export function Brand(): ReactElement {
+/** Знак с названием; `compact` — только знак: в узком меню. */
+export function Brand({ compact }: { compact?: boolean }): ReactElement {
   const { t } = useI18n();
+  if (compact) return <Mark />;
   return (
     <div className="abs-brand">
       <Mark />

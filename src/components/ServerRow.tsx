@@ -128,9 +128,19 @@ function ServerRowView({ id, view, selected, tabIndex, onChoose, onKeyDown }: Se
   );
 }
 
-export function ServerLink({ view, onClick }: { view: ServerView; onClick: MouseEventHandler<HTMLButtonElement> }): ReactElement {
+/** Без `onClick` — просто строка: список серверов стоит рядом, вести некуда. */
+export function ServerLink({ view, onClick }: { view: ServerView; onClick?: MouseEventHandler<HTMLButtonElement> }): ReactElement {
   const { t } = useI18n();
   const label = useServerLabel(view);
+  if (!onClick) {
+    return (
+      <div className="abs-row abs-server abs-server--grid abs-server--link abs-server--still">
+        <Lead view={view} />
+        <Text view={view} />
+        <LatencyText latency={view.latency} />
+      </div>
+    );
+  }
   return (
     <button type="button" className="abs-row abs-server abs-server--grid abs-server--link" aria-label={t('home.server.aria', { name: label })} onClick={onClick}>
       <Lead view={view} />

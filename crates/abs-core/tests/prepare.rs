@@ -423,6 +423,9 @@ fn android_launch_builds_for_every_sample() {
         channel: "channel".into(),
         except: "except".into(),
         only: "only".into(),
+        server: "server".into(),
+        connect: "connect".into(),
+        failed: "failed".into(),
     };
     for (name, text) in subscriptions() {
         for (index, source) in items(&text).iter().enumerate() {
@@ -430,14 +433,7 @@ fn android_launch_builds_for_every_sample() {
             let Ok(prepared) = prepare(source, Platform::Android, &geo, &app.geo_aliases) else {
                 continue;
             };
-            let built = build(
-                "best",
-                source,
-                &geo,
-                &app.geo_aliases,
-                &app.probe.url,
-                &labels,
-            );
+            let built = build("best", source, &geo, &app.geo_aliases, &app.probe, &labels);
             let Ok((launch, notes)) = built else {
                 panic!("{name}[{index}]: запуск не собрался")
             };
@@ -475,6 +471,12 @@ fn chosen(mode: abs_core::apps::Mode, apps: &[&str]) -> abs_core::apps::Choice {
 
 #[cfg(windows)]
 fn with_split(config: &mut Value, choice: &abs_core::apps::Choice, home: &str) {
+    split_with(config, choice, home, true);
+}
+
+/// `detour` — Windows спрашивает DNS через службу; иначе прямо у раздела `dns`.
+#[cfg(windows)]
+fn split_with(config: &mut Value, choice: &abs_core::apps::Choice, home: &str, detour: bool) {
     use abs_core::split::{Here, Package, Spare};
     assert!(choice.valid_programs(), "{choice:?}");
     let packages = [Package {
@@ -488,7 +490,7 @@ fn with_split(config: &mut Value, choice: &abs_core::apps::Choice, home: &str) {
     let here = Here {
         home,
         packages: &packages,
-        spare: Some(&spare),
+        spare: detour.then_some(&spare),
     };
     match abs_core::split::apply(config, choice, &here) {
         Ok(Some(_)) => {}
@@ -497,7 +499,8 @@ fn with_split(config: &mut Value, choice: &abs_core::apps::Choice, home: &str) {
     }
 }
 
-/// С выбором программ ядро принимает конфиг каждого сервера: режимы чередуются.
+/// С выбором программ ядро принимает конфиг каждого сервера: режимы чередуются, DNS — обеими
+/// дорогами.
 #[cfg(windows)]
 #[test]
 fn xray_accepts_every_config_with_chosen_programs() {
@@ -510,7 +513,7 @@ fn xray_accepts_every_config_with_chosen_programs() {
             let Ok(prepared) = prepare(source, Platform::Windows, &geo, &app.geo_aliases) else {
                 continue;
             };
-            let mut config = prepared.config.expose().clone();
+            let config = prepared.config.expose();
             // Заголовки секций — заглушки: в ядро они не уходят.
             if config["outbounds"].as_array().is_none_or(Vec::is_empty) {
                 continue;
@@ -526,8 +529,12 @@ fn xray_accepts_every_config_with_chosen_programs() {
                 apart: [r"D:\Steam\steamapps\common\".to_string()].into(),
                 ..chosen(mode, &apps)
             };
-            with_split(&mut config, &choice, r"C:\Program Files\ABS VPN\");
-            jobs.push((format!("{name}[{index}] {mode:?}"), config.to_string()));
+            for detour in [true, false] {
+                let mut config = config.clone();
+                split_with(&mut config, &choice, r"C:\Program Files\ABS VPN\", detour);
+                let name = format!("{name}[{index}] {mode:?}, через службу: {detour}");
+                jobs.push((name, config.to_string()));
+            }
         }
     }
     assert!(jobs.len() > 10, "мало серверов в samples: {}", jobs.len());

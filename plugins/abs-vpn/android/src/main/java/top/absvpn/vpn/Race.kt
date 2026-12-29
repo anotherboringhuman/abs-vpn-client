@@ -2,6 +2,17 @@ package top.absvpn.vpn
 
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Сайты проверки по очереди, первый — главный. Один могут не открывать сервер, сеть или что-то
+ * на телефоне, а VPN при этом исправен: следующий запрос идёт к другому.
+ */
+internal class Turns(private val urls: List<String>) {
+    private val turn = AtomicInteger()
+
+    fun next(): String = urls[Math.floorMod(turn.getAndIncrement(), urls.size)]
+}
 
 /**
  * Запросы через только что поднятый туннель идут внахлёст: один застрял — следующий

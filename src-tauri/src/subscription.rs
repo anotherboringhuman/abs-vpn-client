@@ -9,6 +9,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use abs_core::AppConfig;
 use abs_core::Secret;
+use abs_core::country::english_name;
 use abs_core::key::{self, Key, KeyError};
 use abs_core::subscription::{
     Info, Limit, Parsed, ResponseError, ServerList, parse_body, parse_response,
@@ -18,6 +19,7 @@ use tauri::{AppHandle, Emitter, Runtime};
 use tauri_plugin_abs_vpn::AbsVpnExt;
 
 use crate::http::{self, FetchError};
+use crate::i18n::Lang;
 use crate::log;
 use crate::notices::Notices;
 
@@ -339,14 +341,18 @@ impl<R: Runtime> Subscription<R> {
 
     /// Сервер с таким id есть в списке (не считая «Лучшей локации»).
     pub fn has_server(&self, id: &str) -> bool {
-        self.server_name(id).is_some()
+        self.server_name(id, Lang::Ru).is_some()
     }
 
-    /// Название сервера для трея.
-    pub fn server_name(&self, id: &str) -> Option<String> {
+    /// Название сервера для трея, уведомления и виджетов: то же, что в интерфейсе.
+    pub fn server_name(&self, id: &str, lang: Lang) -> Option<String> {
         let state = self.state();
         let list = &state.current.as_ref()?.parsed.list;
-        list.servers().find(|s| s.id == id).map(|s| s.name.clone())
+        let server = list.servers().find(|s| s.id == id)?;
+        Some(match lang {
+            Lang::Ru => server.name.clone(),
+            Lang::En => english_name(&server.name, server.country.as_deref()),
+        })
     }
 
     // ------------------------------------------------------------ загрузка
@@ -511,6 +517,11 @@ impl<R: Runtime> Subscription<R> {
         drop(_writing);
         self.emit();
         Ok(())
+    }
+
+    /// Подписка сейчас скачивается: по окончании придёт ещё одно событие.
+    pub fn refreshing(&self) -> bool {
+        self.state().refreshing
     }
 
     /// Обновить подписку. Не скачалось — остаётся старая, список не пустеет.

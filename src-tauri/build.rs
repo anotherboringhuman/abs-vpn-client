@@ -39,7 +39,30 @@ fn main() {
         println!("cargo:warning=config/app.json: не заполнены поля {list} (тестовой сборке можно)");
     }
 
+    println!("cargo:rustc-env=ABS_BUILD={}", commit());
     tauri_build::build();
+}
+
+/// Из какого коммита собрано: у разных сборок бывает один номер версии, а в отчёте для поддержки
+/// их надо различать. На GitHub — коммит открытого репозитория. Не узнали — пусто.
+fn commit() -> String {
+    println!("cargo:rerun-if-env-changed=GITHUB_SHA");
+    // Растёт с каждым коммитом. Нет файла — не следим: иначе cargo пересобирал бы всё каждый раз.
+    let journal = "../.git/logs/HEAD";
+    if std::path::Path::new(journal).exists() {
+        println!("cargo:rerun-if-changed={journal}");
+    }
+    let known = std::env::var("GITHUB_SHA").ok().or_else(|| {
+        let git = std::process::Command::new("git")
+            .args(["rev-parse", "HEAD"])
+            .output()
+            .ok()?;
+        String::from_utf8(git.stdout).ok()
+    });
+    known
+        .filter(|sha| sha.trim().len() >= 7 && sha.trim().chars().all(|c| c.is_ascii_hexdigit()))
+        .map(|sha| sha.chars().take(7).collect())
+        .unwrap_or_default()
 }
 
 fn fail(message: &str) -> ! {

@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use abs_core::diagnosis::{Findings, Outcome};
 use abs_core::geo::GeoBases;
 use abs_core::ipc::{MAX_LINE, Names, RELEASE, Request, RequestError, Response};
 use abs_core::prepare::TUN_NAME;
@@ -16,11 +17,11 @@ use abs_core::probe::Item;
 use abs_core::split::{Package, SPARE_LINK_TAG, Spare};
 use abs_core::{AppConfig, Secret};
 use abs_geo::{Fetch, Store};
-use abs_probe::Target;
 use rustls::ClientConfig;
 use windows_sys::Win32::System::IO::CancelIoEx;
 
 use crate::core::{self, Paths, Xray};
+use crate::net::{Road, Sites};
 use crate::pipe::Listener;
 use crate::spare::Door;
 use crate::system::{packages, plain_path, tool};
@@ -38,9 +39,8 @@ pub const REQUEST_TIME: Duration = Duration::from_secs(5);
 
 pub struct Windows {
     paths: Paths,
-    target: Target,
+    sites: Sites,
     tls: Arc<ClientConfig>,
-    probe_timeout: Duration,
     /// Адрес сайта проверки, узнанный через туннель: пригодится, когда DNS мимо туннеля закрыт.
     known: Mutex<Option<Ipv4Addr>>,
     /// Скачанные геобазы.
@@ -70,9 +70,12 @@ struct Probes {
 
 impl std::fmt::Display for Probes {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if let Some(passed) = self.passed {
+        if let Some(passed) = &self.passed {
             let (dns, total) = (passed.dns.as_millis(), passed.total.as_millis());
             write!(f, "; удачный запрос {total}, из них DNS {dns}")?;
+            if let Some(why) = &passed.instead {
+                write!(f, "; открылся второй сайт проверки, первый — нет ({why})")?;
+            }
         }
         for (why, count) in &self.missed {
             write!(f, "; {why} ×{count}")?;
@@ -98,10 +101,23 @@ impl Windows {
             running: Mutex::new(None),
             app: app.clone(),
             paths,
-            target: Target::parse(&app.probe.url).ok_or("probe.url в config/app.json не адрес")?,
+            sites: Sites::new(app).ok_or("probe в config/app.json: не адрес")?,
             tls,
-            probe_timeout: Duration::from_secs(u64::from(app.probe.timeout_sec.max(1))),
             known: Mutex::new(None),
+        })
+    }
+
+    /// Дорога к разделу `dns` через наш адаптер. С выбором программ спрашиваем его напрямую: дверь
+    /// ответила бы и без VPN. `None` — адаптера нет.
+    fn road(&self) -> Option<Road> {
+        Some(Road {
+            index: net::tun_index(TUN_NAME)?,
+            dns: if self.switched.load(Ordering::SeqCst) {
+                net::panel_dns()
+            } else {
+                net::TUN_DNS
+            },
+            tls: Arc::clone(&self.tls),
         })
     }
 
@@ -162,7 +178,7 @@ impl Platform for Windows {
 
     fn gate(&self) -> Gate {
         let known = *self.known.lock().unwrap_or_else(PoisonError::into_inner);
-        net::gate(TUN_NAME, &self.target, known)
+        net::gate(TUN_NAME, &self.sites.main, known)
     }
 
     fn block(&self) -> Result<(), String> {
@@ -229,21 +245,18 @@ impl Platform for Windows {
     }
 
     fn probe(&self) -> Probe {
-        let Some(index) = net::tun_index(TUN_NAME) else {
+        let Some(road) = self.road() else {
             return Probe::NotYet;
         };
-        let dns = if self.switched.load(Ordering::SeqCst) {
-            net::panel_dns()
-        } else {
-            net::TUN_DNS
-        };
         let known = *self.known.lock().unwrap_or_else(PoisonError::into_inner);
-        let (target, tls) = (&self.target, &self.tls);
-        let answer = net::probe(index, dns, target, tls, self.probe_timeout, known);
+        let answer = net::probe(&road, &self.sites, known);
         let mut probes = self.probes.lock().unwrap_or_else(PoisonError::into_inner);
         match answer {
             Ok(passed) => {
-                *self.known.lock().unwrap_or_else(PoisonError::into_inner) = Some(passed.ip);
+                // Адрес запоминаем только у первого сайта: его же спрашивает `gate`.
+                if passed.instead.is_none() {
+                    *self.known.lock().unwrap_or_else(PoisonError::into_inner) = Some(passed.ip);
+                }
                 probes.passed.get_or_insert(passed);
                 Probe::Ok
             }
@@ -252,6 +265,20 @@ impl Platform for Windows {
                 Probe::NotYet
             }
         }
+    }
+
+    fn examine(&self) -> Option<Findings> {
+        let split = self.switched.load(Ordering::SeqCst);
+        let known = *self.known.lock().unwrap_or_else(PoisonError::into_inner);
+        Some(net::examine(&self.road()?, split, &self.sites, known))
+    }
+
+    fn windows_dns(&self) -> Option<Outcome> {
+        // Служба в дороге не участвует: та же дорога уже проверена в `probe`.
+        if !self.switched.load(Ordering::SeqCst) {
+            return None;
+        }
+        Some(net::windows_dns(net::tun_index(TUN_NAME)?, &self.sites))
     }
 
     fn probes(&self) -> String {
@@ -442,6 +469,12 @@ fn serve_client(mut pipe: File, engine: &Engine<Windows>) {
                 Err(code) => Response::Error { code },
             }
         }
+        Ok(Request::MuteDns { on }) if !RELEASE => {
+            if let Some(door) = &engine.platform().door {
+                door.mute(on);
+            }
+            Response::Ok
+        }
         Ok(request) => engine.handle(request),
     };
     if send(&mut pipe, &response) {
@@ -515,10 +548,19 @@ mod tests {
             ip: Ipv4Addr::new(192, 0, 2, 7),
             dns: Duration::from_millis(120),
             total: Duration::from_millis(300),
+            instead: None,
         });
         assert_eq!(
             probes.to_string(),
             "; удачный запрос 300, из них DNS 120; DNS: нет ответа (timed out) ×2"
+        );
+        if let Some(passed) = &mut probes.passed {
+            passed.instead = Some("TLS: соединение закрыто".into());
+        }
+        assert!(
+            probes
+                .to_string()
+                .contains("второй сайт проверки, первый — нет (TLS: соединение закрыто)")
         );
     }
 }

@@ -247,6 +247,8 @@ export async function createNativeClient(): Promise<VpnClient & { dev: MockContr
       else setConnection({ error: null });
     },
 
+    addWidget: (kind) => invoke<boolean>('widget_add', { kind }).catch(() => false),
+
     installUpdate() {
       if (!scenario.update) {
         void invoke('update_install');

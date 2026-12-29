@@ -2,11 +2,53 @@ package top.absvpn.vpn
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.util.Base64
 import java.io.ByteArrayOutputStream
 import kotlin.math.roundToInt
+
+/**
+ * Службы телефонных звонков: они идут мимо VPN сами, человек их не выбирает и на экране не видит.
+ *
+ * Звонок по Wi-Fi идёт до оператора по своему шифрованному каналу. Внутри VPN он приходит с адреса
+ * сервера, и оператор его не принимает.
+ */
+internal object Calls {
+    /**
+     * Чего на телефоне нет, то пропускаем. Те же имена — в `<queries>` манифеста: иначе Android
+     * скажет, что таких служб нет.
+     *
+     * Правило Android действует на номер (uid), а у `telecom` и `iwlan` он общий со всей системой
+     * (`android.uid.system`): мимо VPN идут и другие системные службы. Приложений человека среди них
+     * нет. Лишних имён сюда не добавлять: каждое — это трафик мимо VPN у всех.
+     */
+    private val NAMES = listOf(
+        "com.android.phone",
+        // Под этим номером канал звонков по Wi-Fi и там, где его имя другое.
+        "com.android.server.telecom",
+        "com.google.android.iwlan",
+        "com.sec.epdg",
+        "com.sec.imsservice",
+        "com.sec.unifiedwfc",
+        "com.qualcomm.qti.cne",
+        "com.qualcomm.qti.ims",
+        "org.codeaurora.ims",
+        "vendor.qti.iwlan",
+    )
+
+    /**
+     * Что есть на этом телефоне. Не звонит (планшет) — никого.
+     *
+     * `lockdown` — «Блокировать соединения без VPN»: всё, что мимо VPN, Android оставляет совсем
+     * без сети, а с ним и саму систему. Тогда звонки остаются внутри.
+     */
+    fun on(phone: Boolean, lockdown: Boolean, uidOf: (String) -> Int?): Map<String, Int> {
+        if (!phone || lockdown) return emptyMap()
+        return NAMES.mapNotNull { name -> uidOf(name)?.let { name to it } }.toMap()
+    }
+}
 
 /**
  * Какие приложения идут через VPN: выбор человека на экране «Приложения». Текст правил собирает
@@ -33,30 +75,40 @@ internal class AppRules(private val only: Boolean, private val names: List<Strin
      * Из «только выбранных» никого не осталось (всех удалили) — через VPN идут все: иначе мимо
      * пошло бы всё, а человек видел бы «Защищено». Своё приложение в списке не считается: оно
      * всегда внутри VPN, иначе не смогло бы его проверить.
+     *
+     * `calls` — службы звонков ([Calls.on]). В «Только выбранных» они и так мимо VPN.
      */
-    fun on(own: String, uidOf: (String) -> Int?): Split {
+    fun on(own: String, calls: Map<String, Int>, uidOf: (String) -> Int?): Split {
         val apps = LinkedHashMap<String, Int>()
         for (name in names) {
             if (name == own) continue
             uidOf(name)?.let { apps[name] = it }
         }
-        return if (apps.isEmpty()) Split.ALL else Split(only, apps)
+        return if (only && apps.isNotEmpty()) Split(true, apps) else Split(false, apps, calls)
     }
 }
 
 /**
  * Что на самом деле стоит на туннеле. Android запоминает приложения по номеру (uid), а не по имени:
  * удалили и поставили заново — номер другой, и туннель про него не знает.
+ *
+ * `apps` — выбор человека, `calls` — службы звонков, которых он не выбирал: в счёт они не идут.
  */
-internal data class Split(val only: Boolean, val apps: Map<String, Int>) {
+internal data class Split(val only: Boolean, val apps: Map<String, Int>, val calls: Map<String, Int> = emptyMap()) {
     companion object {
         val ALL = Split(false, emptyMap())
     }
 
-    /** Через VPN идут все. */
+    /** Через VPN идут все приложения. */
     val all: Boolean get() = apps.isEmpty()
 
     val mode: String get() = if (only) "only" else "except"
+
+    /**
+     * Туннель менять незачем (`now` — как надо). Звонки можно было бы выпустить из VPN, потому что
+     * блокировку выключили, — ещё не повод: пока Android меняет туннель, мимо VPN идут все.
+     */
+    fun fits(now: Split): Boolean = this == now || (calls.isEmpty() && this == now.copy(calls = emptyMap()))
 
     /**
      * С этим туннелем кто-то пошёл бы мимо VPN, хотя должен идти через него (`now` — как надо):
@@ -74,7 +126,7 @@ internal data class Split(val only: Boolean, val apps: Map<String, Int>) {
      * оно проверяет VPN запросом через него.
      */
     fun names(own: String, twice: Boolean): List<String> {
-        val names = if (only) listOf(own) + apps.keys else apps.keys.toList()
+        val names = if (only) listOf(own) + apps.keys else (apps.keys + calls.keys).toList()
         return if (twice) names.take(1) + names else names
     }
 

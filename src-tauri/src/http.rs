@@ -180,9 +180,10 @@ fn classify(error: ureq::Error) -> FetchError {
         E::Timeout(_) => FetchError::Offline("нет ответа"),
         // Ошибка сертификата приходит из рукопожатия как io::Error с rustls::Error внутри.
         E::Io(e) if e.get_ref().is_some_and(|inner| inner.is::<rustls::Error>()) => {
-            FetchError::Failed("ошибка TLS")
+            FetchError::Failed(abs_probe::why(&e))
         }
-        E::Io(_) => FetchError::Offline("соединение оборвалось"),
+        // Сюда же попадает и DNS: имя не нашлось — это тоже io::Error.
+        E::Io(e) => FetchError::Offline(abs_probe::why(&e)),
         E::StatusCode(404) => FetchError::Failed("файла там нет (404)"),
         E::StatusCode(_) => FetchError::Failed("сервер ответил ошибкой"),
         E::BodyExceedsLimit(_) => FetchError::Failed("слишком большой ответ"),

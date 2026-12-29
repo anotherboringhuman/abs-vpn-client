@@ -372,15 +372,19 @@ fn probe_goes_through_the_chosen_adapter() {
     let Ok(app) = AppConfig::bundled() else {
         panic!("bundled config")
     };
-    let Some(target) = abs_probe::Target::parse(&app.probe.url) else {
-        panic!("probe.url")
+    let Some(sites) = net::Sites::new(&app) else {
+        panic!("probe")
     };
     let Ok(tls) = abs_probe::tls_config() else {
         panic!("tls")
     };
     let probe = |index, known| {
-        let time = Duration::from_secs(5);
-        net::probe(index, net::TUN_DNS, &target, &tls, time, known)
+        let road = net::Road {
+            index,
+            dns: net::TUN_DNS,
+            tls: std::sync::Arc::clone(&tls),
+        };
+        net::probe(&road, &sites, known)
     };
     let result = probe(index, None);
     let Ok(first) = result else {

@@ -14,6 +14,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::Secret;
+use crate::config::Probe;
 use crate::geo::GeoBases;
 use crate::prepare::{Platform, PrepareError, flatten_server, prepare};
 
@@ -22,7 +23,7 @@ pub const TUN_FD_MARK: &str = "__ABS_TUN_FD__";
 /// Вместо этой метки `:vpn` подставит папку с геобазами (`xray.location.asset`).
 pub const ASSETS_MARK: &str = "__ABS_ASSETS__";
 
-/// Надписи для уведомления и плитки. Берутся из `src/locales`, как и тексты трея.
+/// Надписи для уведомления, плитки и виджетов. Берутся из `src/locales`, как и тексты трея.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Labels {
     /// «Подключено · Германия»: с названием сервера.
@@ -37,6 +38,12 @@ pub struct Labels {
     pub except: String,
     /// То же для режима «Только выбранные».
     pub only: String,
+    /// Виджеты: название сервера отдельной строкой.
+    pub server: String,
+    /// Виджеты: что сделает кнопка, для читалки экрана.
+    pub connect: String,
+    /// Виджеты: подключиться не удалось.
+    pub failed: String,
 }
 
 #[derive(Serialize)]
@@ -48,6 +55,8 @@ struct Launch<'a> {
     /// Готовый конфиг текстом: `:vpn` передаёт его ядру как есть, заменив только две метки.
     config: &'a str,
     probe_url: &'a str,
+    /// Второй сайт проверки: хватает любого из двух.
+    probe_reserve: &'a str,
     labels: &'a Labels,
 }
 
@@ -57,7 +66,7 @@ pub fn build(
     source: &Value,
     geo: &GeoBases,
     aliases: &BTreeMap<String, String>,
-    probe_url: &str,
+    probe: &Probe,
     labels: &Labels,
 ) -> Result<(Secret<String>, Vec<String>), PrepareError> {
     let prepared = prepare(source, Platform::Android, geo, aliases)?;
@@ -80,7 +89,8 @@ pub fn build(
         app: env!("CARGO_PKG_VERSION"),
         server,
         config: &config.to_string(),
-        probe_url,
+        probe_url: &probe.url,
+        probe_reserve: &probe.reserve_url,
         labels,
     };
     let text = serde_json::to_string(&launch).map_err(|_| PrepareError::NotObject)?;
@@ -112,6 +122,9 @@ mod tests {
             channel: "Состояние VPN".into(),
             except: "Выбранные приложения без VPN".into(),
             only: "Через VPN только выбранные приложения".into(),
+            server: "Германия".into(),
+            connect: "Подключить".into(),
+            failed: "Не удалось подключиться".into(),
         }
     }
 
@@ -131,7 +144,12 @@ mod tests {
             source,
             &GeoBases::default(),
             &BTreeMap::new(),
-            "https://example.com/204",
+            &Probe {
+                url: "https://example.com/204".into(),
+                reserve_url: "https://example.org/204".into(),
+                timeout_sec: 5,
+                parallel: 1,
+            },
             &labels(),
         )?;
         Ok(serde_json::from_str(text.expose()).unwrap_or(Value::Null))
@@ -145,7 +163,9 @@ mod tests {
         assert_eq!(launch["app"], env!("CARGO_PKG_VERSION"));
         assert_eq!(launch["server"], "best");
         assert_eq!(launch["probeUrl"], "https://example.com/204");
+        assert_eq!(launch["probeReserve"], "https://example.org/204");
         assert_eq!(launch["labels"]["on"], "Подключено · Германия");
+        assert_eq!(launch["labels"]["server"], "Германия");
         let text = launch["config"].as_str().unwrap_or_default();
         let config: Value = serde_json::from_str(text).unwrap_or(Value::Null);
         // Вход — TUN без системных настроек, `env` — только наш, с метками вместо значений.

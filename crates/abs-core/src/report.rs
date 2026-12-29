@@ -60,6 +60,23 @@ fn short(text: &str) -> String {
     text.chars().take(LINE - 1).chain(['…']).collect()
 }
 
+/// Приложение и служба пишут об одном и том же каждая в свой журнал: «подключение: сервер …».
+/// Второй раз подряд это только занимает место.
+fn once(events: &mut Vec<(String, String)>) {
+    // После времени: пометка журнала, если она есть, и текст.
+    let parts = |line: &str| -> (bool, String) {
+        let text = line.get(15..).unwrap_or(line);
+        match text.strip_prefix('[').and_then(|t| t.split_once("] ")) {
+            Some((_, text)) => (true, text.to_string()),
+            None => (false, text.to_string()),
+        }
+    };
+    events.dedup_by(|new, old| {
+        let ((new_mark, new), (old_mark, old)) = (parts(&new.1), parts(&old.1));
+        new_mark != old_mark && new == old
+    });
+}
+
 /// Сначала сведения (`Название: значение`), потом события обоих журналов по времени.
 /// Не помещаются все — остаются последние.
 pub fn build(redactor: &Redactor, facts: &[(&str, String)], logs: &[Log<'_>]) -> String {
@@ -94,6 +111,7 @@ pub fn build(redactor: &Redactor, facts: &[(&str, String)], logs: &[Log<'_>]) ->
         })
         .collect();
     events.sort_by(|a, b| a.0.cmp(&b.0));
+    once(&mut events);
 
     let mut left = LIMIT.saturating_sub(out.chars().count() + 1);
     let mut from = events.len();
@@ -148,6 +166,26 @@ mod tests {
              12-23 10:04:05 подключение: сервер s01\n\
              12-23 10:04:07 [служба] ядро запущено\n\
              12-23 10:04:09 отключение\n"
+        );
+    }
+
+    #[test]
+    fn the_same_event_from_both_logs_is_told_once() {
+        let app = Log {
+            name: "",
+            text: "2026-12-23 10:04:05 подключение: сервер s1\n2026-12-23 10:04:06 подключение: сервер s1\n",
+        };
+        // 1798020245 — 2026-12-23 10:04:05.
+        let service = Log {
+            name: "служба",
+            text: "1798020245 подключение: сервер s1\n1798020246 подключение: сервер s1\n1798020247 отключено\n",
+        };
+        let text = build(&redactor(), &[], &[app, service]);
+        assert_eq!(
+            text,
+            "\n12-23 10:04:05 подключение: сервер s1\n\
+             12-23 10:04:06 подключение: сервер s1\n\
+             12-23 10:04:07 [служба] отключено\n"
         );
     }
 

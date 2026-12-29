@@ -8,6 +8,24 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RaceTest {
+    /** Первый сайт не открывается: засчитывается второй, сразу после паузы. */
+    @Test
+    fun secondSiteIsEnough() {
+        val turns = Turns(listOf("a", "b"))
+        val race = Race(again = 1_000, pause = 200, life = 5_000, limit = 4) { turns.next() == "b" }
+        assertFalse(race.step(0, 2_000))
+        assertTrue(race.step(200, 2_000))
+    }
+
+    /** Запуск от прошлой версии: сайт один. */
+    @Test
+    fun sitesTakeTurns() {
+        val two = Turns(listOf("a", "b"))
+        assertEquals(listOf("a", "b", "a"), List(3) { two.next() })
+        val one = Turns(listOf("a"))
+        assertEquals(listOf("a", "a"), List(2) { one.next() })
+    }
+
     /** Первый запрос застрял: следующий его не ждёт. */
     @Test
     fun stuckRequestDoesNotDelayTheNextOne() {

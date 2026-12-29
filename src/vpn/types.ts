@@ -37,11 +37,13 @@ export interface Server {
   protocol: Protocol | null;
   /** id меток из config/app.json → markers. */
   markers: string[];
+  /** Сервер выбирается сам из нескольких. */
+  balancer: boolean;
 }
 
 export interface Section {
   id: string;
-  /** id секции из config/app.json → sections; null — «Все локации» или незнакомая секция. */
+  /** id секции из config/app.json → sections или subsections; null — «Все локации» или незнакомая секция. */
   known: string | null;
   /** Текст заголовка как в подписке, если секция незнакомая. Пусто — «Все локации». */
   title: string;
@@ -100,6 +102,10 @@ export interface InstalledApp {
 export type PickedApp = { added: InstalledApp } | 'cancelled' | 'refused';
 
 export type Theme = 'system' | 'light' | 'dark';
+/** Виджеты Android: plugins/abs-vpn/android, Widgets.kt. */
+export type WidgetKind = 'button' | 'status';
+/** Цвета интерфейса: src/design/palettes.css. */
+export type Palette = 'classic' | 'ocean' | 'forest' | 'lilac' | 'amber' | 'rose';
 export type LanguageSetting = 'system' | 'ru' | 'en';
 
 export interface Settings {
@@ -107,6 +113,15 @@ export interface Settings {
   killSwitch: boolean;
   launchAtStartup: boolean;
   theme: Theme;
+  palette: Palette;
+  /** Кнопка «Обновить подписку» на главной. */
+  refreshOnHome: boolean;
+  /** Компьютер: список серверов на главной, вкладки «Серверы» нет. */
+  serversOnHome: boolean;
+  /** Список серверов одним рядом, быстрые сверху. */
+  sortByPing: boolean;
+  /** Чего нет в списке серверов: id категорий из src/state/servers.ts. */
+  hiddenServers: string[];
   language: LanguageSetting;
   apps: Apps;
 }
@@ -184,6 +199,8 @@ export interface VpnClient {
   grantPermission(): void;
   /** Android: разрешить приложению работать в фоне (снять ограничение батареи). */
   allowBackground(): void;
+  /** Android: предложить поставить виджет. `false` — рабочий стол так не умеет, ставят из его меню. */
+  addWidget(kind: WidgetKind): Promise<boolean>;
 
   /** Скачать новую версию и запустить установку. Ход — в `Snapshot.update`. */
   installUpdate(): void;

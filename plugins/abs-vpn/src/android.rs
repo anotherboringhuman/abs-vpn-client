@@ -105,6 +105,61 @@ fn geo<R: Runtime>(handle: &PluginHandle<R>) -> Result<(GeoBases, GeoDir)> {
     Ok((bases, place))
 }
 
+#[derive(Serialize)]
+struct LaunchArgs<'a> {
+    launch: &'a str,
+}
+
+/// Готовит элемент подписки для процесса `:vpn`. `None` — конфиг не годится.
+fn build<R: Runtime>(
+    handle: &PluginHandle<R>,
+    server: &str,
+    config: &Secret<Value>,
+    app: &AppConfig,
+    labels: &Labels,
+) -> Result<Option<Secret<String>>> {
+    let source = Secret::new(routing::apply(config.expose(), app));
+    let built = launch::build(
+        server,
+        source.expose(),
+        &geo(handle)?.0,
+        &app.geo_aliases,
+        &app.probe,
+        labels,
+    );
+    Ok(built.ok().map(|(launch, _notes)| launch))
+}
+
+/// Сохраняет выбранный сервер, не подключаясь: его включат плитка и виджеты.
+pub fn stage<R: Runtime>(
+    handle: &PluginHandle<R>,
+    server: &str,
+    config: &Secret<Value>,
+    app: &AppConfig,
+    labels: &Labels,
+) -> Result<()> {
+    let Some(launch) = build(handle, server, config, app, labels)? else {
+        return Err(Error::Service("конфиг не годится".into()));
+    };
+    let launch = launch.expose();
+    Ok(handle.run_mobile_plugin("tunnelStage", LaunchArgs { launch })?)
+}
+
+/// Окно Android «Добавить на главный экран». `false` — лаунчер так не умеет.
+pub fn pin_widget<R: Runtime>(handle: &PluginHandle<R>, kind: &str) -> bool {
+    #[derive(Serialize)]
+    struct Args<'a> {
+        kind: &'a str,
+    }
+    #[derive(Deserialize)]
+    struct Reply {
+        asked: bool,
+    }
+    handle
+        .run_mobile_plugin::<Reply>("pinWidget", Args { kind })
+        .is_ok_and(|reply| reply.asked)
+}
+
 /// Готовит элемент подписки и просит процесс `:vpn` подключиться.
 pub fn connect<R: Runtime>(
     handle: &PluginHandle<R>,
@@ -113,29 +168,16 @@ pub fn connect<R: Runtime>(
     app: &AppConfig,
     labels: &Labels,
 ) -> Result<Connect> {
-    let source = Secret::new(routing::apply(config.expose(), app));
-    let built = launch::build(
-        server,
-        source.expose(),
-        &geo(handle)?.0,
-        &app.geo_aliases,
-        &app.probe.url,
-        labels,
-    );
-    let Ok((launch, _notes)) = built else {
+    let Some(launch) = build(handle, server, config, app, labels)? else {
         return Ok(Connect::Refused(RequestError::BadConfig));
     };
-    #[derive(Serialize)]
-    struct Args<'a> {
-        launch: &'a str,
-    }
     #[derive(Deserialize)]
     struct Reply {
         result: String,
     }
     let reply: Reply = handle.run_mobile_plugin(
         "tunnelConnect",
-        Args {
+        LaunchArgs {
             launch: launch.expose(),
         },
     )?;

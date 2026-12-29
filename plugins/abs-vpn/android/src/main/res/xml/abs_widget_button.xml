@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- updatePeriodMillis=0: виджет перерисовывает служба, будить телефон по часам незачем. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:description="@string/abs_widget_button_about"
+    android:initialLayout="@layout/abs_widget_button"
+    android:minWidth="40dp"
+    android:minHeight="40dp"
+    android:previewImage="@drawable/abs_widget_disc_on"
+    android:previewLayout="@layout/abs_widget_button"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellWidth="1"
+    android:targetCellHeight="1"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen"
+    tools:targetApi="s" />

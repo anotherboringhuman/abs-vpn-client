@@ -2,6 +2,7 @@
 //!
 //! - `apps` — какие приложения идут через VPN;
 //! - `config` — настройки приложения из `config/app.json`;
+//! - `diagnosis` — разбор сбоя: что проходит через VPN и на что это похоже;
 //! - `geo` — какие категории есть в геобазах;
 //! - `ipc` — сообщения канала между приложением и службой Windows;
 //! - `launch` — всё, что нужно процессу VPN на Android, чтобы подняться без приложения;
@@ -20,6 +21,8 @@
 
 pub mod apps;
 pub mod config;
+pub mod country;
+pub mod diagnosis;
 pub mod dns;
 pub mod geo;
 pub mod ipc;

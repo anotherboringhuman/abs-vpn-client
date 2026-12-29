@@ -28,6 +28,10 @@
     { "id": "backup", "match": "^резерв", "ru": "Резервные локации", "en": "Backup locations" },
     { "id": "other", "match": "^проч", "ru": "Прочие локации", "en": "Other locations" }
   ],
+  "subsections": [
+    { "id": "hysteria", "from": "fast", "match": "^hysteria\\s*\\|\\s*", "ru": "Hysteria", "en": "Hysteria" }
+  ],
+  "lte": { "match": "\\blte\\b", "ru": "LTE", "en": "LTE" },
   "markers": [
     { "id": "gemini", "emoji": ["⭐"], "ru": "Работают Gemini и другие сервисы Google AI", "en": "Gemini and other Google AI services work" },
     { "id": "torrent", "emoji": ["🏴‍☠"], "ru": "Можно скачивать и раздавать торренты", "en": "Torrents are allowed" }
@@ -110,5 +114,5 @@
     "geoip:ru": "geoip:direct",
     "geosite:epic-games": "geosite:epicgames"
   },
-  "probe": { "url": "https://www.gstatic.com/generate_204", "timeoutSec": 5, "parallel": 5 }
+  "probe": { "url": "https://www.gstatic.com/generate_204", "reserveUrl": "https://cp.cloudflare.com/generate_204", "timeoutSec": 5, "parallel": 10 }
 }
