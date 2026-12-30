@@ -2,8 +2,9 @@
 // в панели разработчика. Ключ хранится только в памяти и никуда не уходит.
 import { config } from '../config';
 import { detectPlatform } from '../platform';
+import { chosen, NO_CHOICE, splitOf } from '../state/choice';
 import { MOCK_ADDED, MOCK_APPS, MOCK_PC_APPS, mockList, type ListPreset, type MockPing } from './mock-data';
-import type { AppUpdate, KeyErrorCode, Latency, Settings, Snapshot, Subscription, VpnClient, VpnErrorCode } from './types';
+import type { AppUpdate, Choice, KeyErrorCode, Latency, Settings, Snapshot, Subscription, VpnClient, VpnErrorCode } from './types';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -11,10 +12,11 @@ export type SubscriptionPreset = 'active' | 'soon' | 'expired' | 'unlimited';
 export type ConnectOutcome = 'ok' | Exclude<VpnErrorCode, 'blocked' | 'portal'>;
 
 /** Что случилось с включённым VPN: такие состояния приходят от службы. */
-export type Drop = 'blocked' | 'offline' | 'portal' | 'dead';
+export type Drop = 'blocked' | 'offline' | 'server' | 'portal' | 'dead';
 export const DROPS: Record<Drop, Partial<Snapshot['connection']>> = {
   blocked: { state: 'connecting', error: 'blocked' },
   offline: { state: 'connecting', error: 'offline' },
+  server: { state: 'connecting', error: 'serverDown' },
   portal: { state: 'connecting', error: 'portal' },
   dead: { state: 'off', since: null, error: 'blocked', reason: 'serverDown' },
 };
@@ -89,7 +91,8 @@ const DEFAULT_SETTINGS: Settings = {
   sortByPing: false,
   hiddenServers: [],
   language: 'system',
-  apps: { mode: 'except', except: [], only: [] },
+  apps: NO_CHOICE,
+  sites: NO_CHOICE,
 };
 /** Ненастоящий ключ для показа в настройках, как в макете. */
 const DEMO_KEY = `https://${config.subscriptionHosts[0] ?? 'example.com'}/7Kp2xQ9mLr4Wd1Ze8a8f3`;
@@ -141,6 +144,17 @@ export function mockCheckKey(input: string): KeyErrorCode | null {
   if (url.pathname.includes('devices')) return 'devices';
   if (url.pathname.includes('unavailable')) return 'unavailable';
   return null;
+}
+
+/** Упрощённый `domain_of` из crates/abs-core/src/sites.rs. */
+export function mockSiteDomain(input: string): string | null {
+  const host = input.trim().replace(/^[a-z]+:\/\//i, '').split(/[/?#:]/)[0] ?? '';
+  try {
+    const domain = new URL(`https://${host}`).hostname.replace(/^www\.(?=.*\.)/, '');
+    return /^[^.].*\.(?=.*[a-z])[a-z0-9-]+$/.test(domain) ? domain : null;
+  } catch {
+    return null;
+  }
 }
 
 function subscriptionFor(preset: SubscriptionPreset, now: number): Subscription {
@@ -227,9 +241,9 @@ export function createMockClient(options: { connectDelay?: number; now?: () => n
 
   function finishConnect(outcome: ConnectOutcome) {
     connectTimer = null;
-    const { apps } = snap.settings;
-    const count = apps[apps.mode].length;
-    if (outcome === 'ok') setConnection({ state: 'on', since: snap.connection.since ?? now(), error: null, apps: count ? { mode: apps.mode, count } : null });
+    const { apps, sites } = snap.settings;
+    const split = (choice: Choice) => (chosen(choice).length ? splitOf(choice) : null);
+    if (outcome === 'ok') setConnection({ state: 'on', since: snap.connection.since ?? now(), error: null, apps: split(apps), sites: split(sites) });
     else setConnection({ state: 'off', since: null, error: outcome });
   }
 
@@ -340,6 +354,7 @@ export function createMockClient(options: { connectDelay?: number; now?: () => n
     pickApp() {
       return Promise.resolve({ added: MOCK_ADDED });
     },
+    siteDomain: (input) => Promise.resolve(mockSiteDomain(input)),
 
     installUpdate() {
       fakeInstall((update) => {
@@ -348,12 +363,13 @@ export function createMockClient(options: { connectDelay?: number; now?: () => n
     },
 
     updateSettings(patch) {
-      const before = JSON.stringify(snap.settings.apps);
+      const choice = ({ apps, sites }: Settings) => JSON.stringify([apps, sites]);
+      const before = choice(snap.settings);
       const settings = { ...snap.settings, ...patch };
       save(STORE_SETTINGS, settings);
       set({ settings });
-      // Как настоящий VPN: новый выбор приложений — недолгое «Подключение».
-      if (patch.apps && JSON.stringify(patch.apps) !== before && snap.connection.state !== 'off') startConnect();
+      // Как настоящий VPN: новый выбор приложений или сайтов — недолгое «Подключение».
+      if (choice(settings) !== before && snap.connection.state !== 'off') startConnect();
     },
 
     dev: {

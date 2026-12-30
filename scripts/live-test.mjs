@@ -9,15 +9,18 @@
 // Только Kill Switch и устойчивость (этап 7, около 4 минут): node scripts/live-test.mjs net
 // В ней сетевой адаптер десять раз выключается и включается, а трафик записывает встроенный
 // в Windows «Монитор пакетов». Запись разбирается на месте и сразу удаляется.
-// Из неё только соединения, открытые до VPN (меньше минуты, адаптер не выключается):
+// Из неё только соединения, открытые до VPN (около минуты, адаптер не выключается):
 // node scripts/live-test.mjs old
 //
-// Только гибель ядра с Kill Switch, 15 раз подряд, около двух минут, адаптер не выключается:
+// То же и гибель ядра (15 раз подряд) и службы (6 раз) с Kill Switch, около пяти минут, адаптер
+// не выключается. Ушёл чужой пакет — в отчёте будет имя программы, но не адрес:
 // node scripts/live-test.mjs kill
 //
 // Только «Приложения»: какие программы идут через VPN, около 8 минут, адаптер не выключается:
 // node scripts/live-test.mjs apps
-// Из неё только обрыв сервера, около 3 минут; один режим (only или except) — вдвое быстрее:
+// Только «Сайты» и свои локации, около 3 минут: node scripts/live-test.mjs sites
+//
+// Из «Приложений» только обрыв сервера, около 3 минут; один режим (only или except) — вдвое быстрее:
 // node scripts/live-test.mjs outage only
 //
 // Только балансер: node scripts/live-test.mjs balancer
@@ -44,7 +47,7 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { lastWords, normalizeIp, openings, outgoing, startCapture, summary } from './lib-capture.mjs';
+import { lastWords, normalizeIp, openings, outgoing, refusals, startCapture, summary } from './lib-capture.mjs';
 import { lonelyFallback, parseRemark } from './sub.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -57,7 +60,9 @@ const RESCUE = `& "C:\\Program Files\\${NAMES.display}\\abs-service.exe" stop`;
 let disabled = null;
 /** Адреса серверов, до которых проверка закрыла дорогу: ядро не достаёт до них, как если бы сервер упал. */
 let closed = [];
-const ADAPTER = 'ABS VPN';
+/** Наш адаптер: «ABS VPN» или «ABS VPN 2», если прежний застрял. */
+const OURS = '^ABS VPN( \\d+)?$';
+const isOurs = (name) => new RegExp(OURS).test(name);
 const SERVICE_PROTOCOLS = new Set(['freedom', 'blackhole', 'dns', 'loopback']);
 const PROTOCOLS = { vless: 'VLESS', hysteria: 'Hysteria 2', trojan: 'Trojan', shadowsocks: 'Shadowsocks', vmess: 'VMess' };
 
@@ -121,6 +126,7 @@ async function connect(id, config, seconds = 45) {
   const answer = await ask({ cmd: 'connect', server: id, config });
   if (answer.type !== 'ok') return { ok: false, error: answer.code ?? 'отказ', ms: 0 };
   const final = await waitFor((s) => s.state === 'on' || (s.state === 'off' && s.error), seconds);
+  remember();
   return { ok: final?.state === 'on', error: final?.error ?? (final?.state === 'on' ? null : 'не дождались'), ms: Date.now() - started, since: final?.since };
 }
 
@@ -231,7 +237,7 @@ function localDnsServers() {
 }
 
 function adapterExists() {
-  return Object.keys(os.networkInterfaces()).includes(ADAPTER);
+  return Object.keys(os.networkInterfaces()).some(isOurs);
 }
 
 // ---------------------------------------------------------------- подписка
@@ -424,12 +430,12 @@ async function testRecovery(config, base) {
 
 /** Все адреса компьютера, кроме адреса туннеля. */
 function ownAddresses() {
-  return Object.entries(os.networkInterfaces()).filter(([name]) => name !== ADAPTER).flatMap(([, list]) => list ?? []).filter((a) => !a.internal).map((a) => a.address);
+  return Object.entries(os.networkInterfaces()).filter(([name]) => !isOurs(name)).flatMap(([, list]) => list ?? []).filter((a) => !a.internal).map((a) => a.address);
 }
 
 /** Настоящий адаптер, через который идёт интернет без VPN, и адрес роутера. */
 function realAdapter() {
-  const out = ps(`[Console]::OutputEncoding = [Text.Encoding]::UTF8; $r = Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Where-Object { $_.InterfaceAlias -ne '${ADAPTER}' } | Sort-Object { $_.RouteMetric + (Get-NetIPInterface -InterfaceIndex $_.ifIndex -AddressFamily IPv4).InterfaceMetric } | Select-Object -First 1; $a = Get-NetAdapter -InterfaceIndex $r.ifIndex; @{ guid = $a.InterfaceGuid; name = $a.Name; gateway = $r.NextHop } | ConvertTo-Json -Compress`);
+  const out = ps(`[Console]::OutputEncoding = [Text.Encoding]::UTF8; $r = Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Where-Object { $_.InterfaceAlias -notmatch '${OURS}' } | Sort-Object { $_.RouteMetric + (Get-NetIPInterface -InterfaceIndex $_.ifIndex -AddressFamily IPv4).InterfaceMetric } | Select-Object -First 1; $a = Get-NetAdapter -InterfaceIndex $r.ifIndex; @{ guid = $a.InterfaceGuid; name = $a.Name; gateway = $r.NextHop } | ConvertTo-Json -Compress`);
   return JSON.parse(out.toString('utf8').replace(/^\uFEFF/, ''));
 }
 
@@ -453,10 +459,24 @@ function xrayPids() {
   return [...stdout.toString('latin1').matchAll(/"xray\.exe","(\d+)"/gi)].map((m) => Number(m[1]));
 }
 
+/** Номера ядер, которые работали за эту проверку: по ним узнаём хвосты прежних (`ownersOf`). */
+const cores = new Set();
+function remember() {
+  for (const pid of xrayPids()) cores.add(pid);
+}
+
 /** Кто открыл какое соединение: `{ protocol, address, port, pid }`. */
 function connections() {
-  const { stdout } = spawnSync('netstat.exe', ['-ano'], { windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
-  const rows = stdout.toString('latin1').split(/\r?\n/).map((line) => line.trim().split(/\s+/));
+  return parseConnections(spawnSync('netstat.exe', ['-ano'], { windowsHide: true, maxBuffer: 64 * 1024 * 1024 }).stdout.toString('latin1'));
+}
+/** То же, не останавливая остальную проверку. */
+function connectionsSoon() {
+  return new Promise((resolve) => {
+    execFile('netstat.exe', ['-ano'], { windowsHide: true, encoding: 'latin1', maxBuffer: 64 * 1024 * 1024 }, (_, stdout) => resolve(parseConnections(stdout ?? '')));
+  });
+}
+function parseConnections(text) {
+  const rows = text.split(/\r?\n/).map((line) => line.trim().split(/\s+/));
   return rows.filter((c) => /^(TCP|UDP)/.test(c[0])).map((c) => {
     const at = c[1].lastIndexOf(':');
     return { protocol: c[0].slice(0, 3), address: c[1].slice(0, at), port: c[1].slice(at + 1), pid: Number(c.at(-1)) };
@@ -572,6 +592,91 @@ async function killSwitch(on) {
   if (answer.type !== 'ok') throw new Error('служба не знает команды Kill Switch. Установите свежую тестовую сборку из release/');
 }
 
+/** Имена запущенных программ по номеру процесса. */
+function programs() {
+  const { stdout } = spawnSync('tasklist.exe', ['/FO', 'CSV', '/NH'], { windowsHide: true, maxBuffer: 16 * 1024 * 1024 });
+  return new Map([...stdout.toString('latin1').matchAll(/^"([^"]+)","(\d+)"/gm)].map((m) => [Number(m[2]), m[1]]));
+}
+
+const OTHER = 'другая программа';
+const FORMER = 'прежнее ядро';
+const GONE = `${OTHER}, её уже нет`;
+/**
+ * Чьё соединение с настоящего адреса. Сверяем и адрес: тот же порт внутри VPN — другое. Имя чужой
+ * программы нужно, только если её пакет ушёл мимо VPN: тогда оно попадёт в отчёт.
+ *
+ * Соединение, которое программа закрыла сама, Windows доводит до конца и после её гибели: досылает
+ * последние данные и отвечает серверу. Процесса уже нет, но номер у соединения прежний (проверено
+ * опытом 30.12.2026). Хвосты прежних ядер — не утечка: ядру выход в сеть разрешён, и идёт через него
+ * только то, что уже зашифровано для сервера VPN или по правилам подписки идёт напрямую.
+ */
+function ownersOf(known, list, xray, service) {
+  const name = (pid) => {
+    if (pid === xray) return 'ядро';
+    if (pid === service) return 'служба';
+    // Номер 0 — у соединений, которые уже закрыты.
+    if (pid === 0) return 'уже закрыто';
+    if (!known.has(pid)) return cores.has(pid) ? FORMER : GONE;
+    return `${OTHER} ${known.get(pid)}`;
+  };
+  return new Map(list.filter((c) => c.protocol === 'TCP').map((c) => [`${c.address} ${c.port}`, name(c.pid)]));
+}
+
+/**
+ * Приложение закрыли прямо перед проверкой, и Windows ещё досылает последнее за его ядро. Ядру это
+ * можно, но номера его процесса мы не знаем и приняли бы за утечку. Чужие закрытые программы проверяет
+ * `testTails`.
+ */
+async function settle() {
+  const left = () => {
+    const list = connections().filter((c) => c.protocol === 'TCP' && c.pid && !/^(127\.|\[::1\])/.test(c.address));
+    const known = programs();
+    return list.filter((c) => !known.has(c.pid)).length;
+  };
+  const deadline = Date.now() + 60000;
+  let count = left();
+  if (count) say('  ждём, пока Windows закроет соединения уже закрытых программ (до минуты)');
+  while (count && Date.now() < deadline) { await sleep(1000); count = left(); }
+  if (count) say(`  осталось таких соединений: ${count}`);
+}
+
+/** Дополняет `owners` соединениями, которых не было в первом списке. */
+function addOwners(owners, more) {
+  for (const [key, who] of more) if (!owners.has(key)) owners.set(key, who);
+}
+
+/**
+ * Убивает службу и ждёт, пока Windows запустит её снова: ядра в это время нет, держится только
+ * блокировка. Всё это время пробует выйти в интернет. `idle` — что служба ответила, вернувшись.
+ */
+async function killService(base, service) {
+  const xray = xrayPid(service);
+  const begun = Date.now();
+  await sleep(300);
+  const known = programs();
+  const list = connections();
+  const ports = xray ? portsOf(xray, list) : new Set();
+  const owners = ownersOf(known, list, xray, service);
+  const alive = Date.now();
+  spawnSync('taskkill.exe', ['/F', '/PID', String(service)], { stdio: 'ignore' });
+  const deadline = Date.now() + 5000;
+  while (xray && xrayPids().includes(xray) && Date.now() < deadline) await sleep(30);
+  const died = !xray || !xrayPids().includes(xray);
+  const from = Date.now();
+  const after = connectionsSoon();
+  const passed = [];
+  let idle = null;
+  for (let round = 0; round < 12 && (round < 3 || !idle); round++) {
+    passed.push(...await tryEverything(base));
+    try { idle = await status(); } catch { idle = null; }
+  }
+  const to = Date.now();
+  // Кто открыл соединение уже после списка: например, сама вернувшаяся служба.
+  addOwners(owners, ownersOf(known, await after, xray, service));
+  addOwners(owners, ownersOf(programs(), connections(), xray, null));
+  return { begun, died, idle, passed, window: { name: 'служба убита', ports, owners, alive, from, to } };
+}
+
 /**
  * Убивает ядро и ждёт, пока служба запустит новое. Всё это время пробует выйти в интернет.
  * `alive` — ядро ещё точно работало, `from`–`to` — его точно не было.
@@ -580,16 +685,16 @@ async function killCore(base, xray, service) {
   const before = new Set(xrayPids());
   const begun = Date.now();
   await sleep(300);
+  const known = programs();
   // Прямо перед гибелью: чем позже список, тем меньше соединений ядро успеет открыть после него.
   const list = connections();
   const ports = portsOf(xray, list);
-  // Соединение с настоящего адреса, поэтому сверяем и адрес: тот же порт внутри VPN — другое.
-  // Номер 0 — у соединений, которые уже закрыты.
-  const names = new Map([[xray, 'ядро'], [service, 'служба'], [0, 'уже закрыто']]);
-  const owners = new Map(list.filter((c) => c.protocol === 'TCP').map((c) => [`${c.address} ${c.port}`, names.get(c.pid) ?? 'другая программа']));
+  const owners = ownersOf(known, list, xray, service);
   const alive = Date.now();
   spawnSync('taskkill.exe', ['/F', '/PID', String(xray)], { stdio: 'ignore' });
   const from = Date.now();
+  // Соединения, которые успели открыться между списком и гибелью: ядра уже нет, а чужие видны.
+  const after = connectionsSoon();
   const tries = tryEverything(base, 900);
   let to = from;
   while (Date.now() - from < 20000) {
@@ -598,53 +703,75 @@ async function killCore(base, xray, service) {
     to = now;
     await sleep(30);
   }
+  remember();
+  addOwners(owners, ownersOf(known, await after, xray, service));
   return { begun, window: { name: 'ядро убито', ports, owners, alive, from, to }, passed: await tries };
 }
 
 /**
- * Что ушло наружу за время `w` и сколько последних пустых пакетов было у соединений, которые ядро
- * открыло уже после списка портов (`lastWords`). VPN с Kill Switch работал с `ready`.
+ * Что ушло наружу за время `w`. `quiet` — что утечкой не считается: последние пакеты соединений ядра,
+ * открытых уже после списка портов (`lastWords`) и оставшихся от прежних ядер (`ownersOf`), и пустые
+ * отказы самой Windows (`refusals`). VPN с Kill Switch работал с `ready`.
  */
 function escaped(packets, own, w, ready) {
   const opened = openings(packets);
   const owner = (p) => w.owners?.get(`${p.src} ${p.from}`) ?? 'хозяин неизвестен';
-  const all = leaks(packets, own, w.ports, w.from, w.to);
-  const last = lastWords(packets, all, ready, w.alive).filter((p) => owner(p) !== 'другая программа');
-  // Пока VPN работал, мимо него могли соединяться только ядро и служба.
-  const others = outgoing(packets, own).filter((p) => p.kind === 'новое соединение' && p.time >= ready && p.time < w.alive && owner(p) === 'другая программа');
-  const found = [...others, ...all.filter((p) => !last.includes(p))];
+  const ours = (p) => ['ядро', FORMER].includes(owner(p));
+  const seen = leaks(packets, own, w.ports, w.from, w.to);
+  const all = seen.filter((p) => !ours(p));
+  const last = lastWords(packets, all, ready, w.from).filter((p) => !owner(p).startsWith(OTHER));
+  // Пока VPN работал, мимо него могли говорить только ядро и служба.
+  const others = outgoing(packets, own).filter((p) => ['новое соединение', 'данные'].includes(p.kind) && p.time >= ready && p.time < w.from && owner(p).startsWith(OTHER));
+  // Пустой отказ шлёт сама Windows: в ответ серверу или за программу, которой уже нет. За работающую
+  // программу не засчитываем: ей мимо VPN нельзя и это.
+  const answered = refusals(packets, all);
+  const refused = all.filter((p) => !last.includes(p) && p.kind === 'отказ' && (owner(p) === GONE || (answered.includes(p) && !owner(p).startsWith(OTHER))));
+  const found = [...others, ...all.filter((p) => !last.includes(p) && !refused.includes(p))];
   const when = (p) => (opened(p) === null ? 'открыто до записи' : opened(p) < ready ? 'открыто до VPN' : opened(p) < w.alive ? 'открыто при VPN' : opened(p) < w.from ? 'открыто в миг обрыва' : 'открыто после обрыва');
   const more = (p) => (p.kind ? `${p.kind} (${when(p)}, ${owner(p)})` : '');
-  return { found, closed: last.length, note: found.length ? `ушло: ${summary(found, more)}; первый через ${Math.round(found[0].time - w.from)} мс` : '' };
+  const closed = last.length + seen.length - all.length;
+  const quiet = [closed ? `последних пакетов ядра: ${closed}` : '', refused.length ? `пустых отказов Windows: ${refused.length}` : ''].filter(Boolean).join('; ');
+  if (!found.length) return { found, quiet, note: '' };
+  // Одна это программа или много соединений сразу и отвечает ли им кто-то: без ответов это не связь.
+  const flows = new Set(found.map((p) => `${p.src} ${p.from} ${p.dst} ${p.port}`));
+  const answers = packets.filter((p) => p.time >= found[0].time && p.time <= w.to && flows.has(`${p.dst} ${p.port} ${p.src} ${p.from}`)).length;
+  const note = `ушло: ${summary(found, more)}; первый через ${Math.round(found[0].time - w.from)} мс; соединений: ${flows.size}, байт данных: ${found.reduce((sum, p) => sum + (p.size ?? 0), 0)}, ответных пакетов: ${answers}`;
+  return { found, quiet, note };
 }
 
-/** Гибель ядра много раз подряд: утечка, которая случается не всегда, за один раз могла бы и не попасться. */
-async function testKills(config, base, adapter, rounds = 15) {
-  say(`\nKill Switch: ядро убито ${rounds} раз подряд`);
-  const [own, service] = [ownAddresses(), servicePid()];
+/** Гибель ядра и службы много раз подряд: утечка, которая случается не всегда, за один раз могла бы и не попасться. */
+async function testKills(config, base, adapter, rounds = 15, services = 6) {
+  say(`\nKill Switch: ядро убито ${rounds} раз подряд, служба — ${services}`);
+  const own = ownAddresses();
   await killSwitch(true);
   const capture = startCapture();
   const started = Date.now();
   const [marks, runs, passed] = [[await beacon(adapter.gateway)], [], new Set()];
+  const names = new Set();
   const quiet = spray('8.8.8.8');
   try {
-    for (let i = 1; i <= rounds; i++) {
+    for (let i = 1; i <= rounds + services; i++) {
+      const service = servicePid();
       const result = await connect('best', config);
       if (!result.ok) {
         if (result.error === 'other_vpn') throw new Error('включён другой VPN. Выключите его (полностью выйти из него) и запустите проверку снова');
-        say(`    ${i} из ${rounds}: не подключились (${result.error}), пропущено`);
+        say(`    ${i} из ${rounds + services}: не подключились (${result.error}), пропущено`);
         continue;
       }
       const ready = Date.now();
+      const name = Object.keys(os.networkInterfaces()).find(isOurs);
+      if (name) names.add(name);
       // Каждый раз в другую секунду после включения: ядро в это время занято разным.
       await sleep(500 + (i % 5) * 500);
       const xray = xrayPid(service);
       if (xray) {
-        const { window, passed: ways } = await killCore(base, xray, service);
+        const { window, passed: ways } = await (i > rounds ? killService(base, service) : killCore(base, xray, service));
         runs.push({ ...window, ready });
         ways.forEach((way) => passed.add(way));
-      } else say(`    ${i} из ${rounds}: ядро не нашли, пропущено`);
+      } else say(`    ${i} из ${rounds + services}: ядро не нашли, пропущено`);
       await disconnect();
+      // Вторая половина — с другим именем адаптера, как если бы прежний застрял.
+      if (i === Math.floor(rounds / 2)) await ask({ cmd: 'rename_adapter' });
     }
     marks.push(await beacon(adapter.gateway));
   } finally {
@@ -653,11 +780,12 @@ async function testKills(config, base, adapter, rounds = 15) {
     const recorded = marks.length === 2 && marks.every((m) => beaconSeen(packets, own, adapter.gateway, m)) && outgoing(packets, own).some((p) => p.time > started);
     check('запись шла всё время проверки', recorded, recorded ? '' : 'строкам об утечках ниже верить нельзя');
     const results = runs.map((w) => escaped(packets, own, w, w.ready));
-    results.forEach((r, i) => { if (r.found.length || r.closed) say(`    раз ${i + 1}: ${[r.note, r.closed ? `последних пустых пакетов ядра: ${r.closed}` : ''].filter(Boolean).join('; ')}`); });
+    results.forEach((r, i) => { if (r.found.length || r.quiet) say(`    раз ${i + 1}, ${runs[i].name}: ${[r.note, r.quiet].filter(Boolean).join('; ')}`); });
     const bad = results.filter((r) => r.found.length).length;
     const seconds = runs.reduce((sum, w) => sum + w.to - w.from, 0) / 1000;
-    check('наружу не ушло ни одного пакета', recorded && runs.length >= rounds / 2 && bad === 0 && runs.every((w) => w.to > w.from), `утечек: ${bad} из ${runs.length}; без ядра всего ${seconds.toFixed(1)} с`);
+    check('наружу не ушло ни одного пакета', recorded && runs.length >= (rounds + services) / 2 && bad === 0 && runs.every((w) => w.to > w.from), `утечек: ${bad} из ${runs.length}; без ядра всего ${seconds.toFixed(1)} с`);
     check('ни один способ выйти в интернет не сработал', passed.size === 0, [...passed].join(', '));
+    check('служба умеет брать другой адаптер', names.size > 1, [...names].join(', '));
     await disconnect();
     await killSwitch(false);
   }
@@ -706,7 +834,7 @@ async function testKillSwitch(config, base, adapter) {
     const killed = await killCore(base, xray, service);
     windows.push(killed.window);
     passed.push(...killed.passed);
-    let { from } = killed.window;
+    const { from } = killed.window;
     // Пока новое ядро поднимается, оно и служба уже говорят с сетью, поэтому «ни одного пакета»
     // здесь не проверить. Проверяем другое: пробные запросы мимо VPN не уходят.
     let again = null;
@@ -719,23 +847,11 @@ async function testKillSwitch(config, base, adapter) {
     check('сайты открываются', await works());
 
     // 2. Убита служба: ядра нет, поднимать VPN некому, держится только блокировка.
-    const next = xrayPid(service);
-    const ports = next ? portsOf(next) : new Set();
-    const begun = Date.now();
-    await sleep(300);
-    const alive = Date.now();
-    spawnSync('taskkill.exe', ['/F', '/PID', String(service)], { stdio: 'ignore' });
-    const deadline = Date.now() + 5000;
-    while (next && xrayPids().includes(next) && Date.now() < deadline) await sleep(30);
-    check('ядро завершилось вместе со службой', !next || !xrayPids().includes(next));
-    from = Date.now();
-    let idle = null;
-    for (let round = 0; round < 12 && (round < 3 || !idle); round++) {
-      passed.push(...await tryEverything(base));
-      try { idle = await status(); } catch { idle = null; }
-    }
-    windows.push({ name: 'служба убита', ports, alive, from, to: Date.now() });
-    moments.push({ name: 'служба убита', from: begun, to: Date.now() });
+    const { begun, died, idle, passed: ways, window } = await killService(base, service);
+    check('ядро завершилось вместе со службой', died);
+    passed.push(...ways);
+    windows.push(window);
+    moments.push({ name: 'служба убита', from: begun, to: window.to });
     marks.push(await beacon(adapter.gateway));
     check('служба вернулась и сообщает о блокировке', idle?.state === 'off' && idle?.blocked === true);
     if (gateway) check('локальная сеть работает и при блокировке', await pings(adapter.gateway, 1500));
@@ -746,8 +862,8 @@ async function testKillSwitch(config, base, adapter) {
     const recorded = marks.length === 2 && marks.every((m) => beaconSeen(packets, own, adapter.gateway, m)) && outgoing(packets, own).some((p) => p.time > started);
     if (windows.length) check('запись шла всё время проверки', recorded, recorded ? '' : 'строкам об утечках ниже верить нельзя');
     for (const w of windows) {
-      const { found, closed, note } = escaped(packets, own, w, ready);
-      const time = `за ${((w.to - w.from) / 1000).toFixed(1)} с${closed ? `; последних пустых пакетов ядра: ${closed}` : ''}`;
+      const { found, quiet: calm, note } = escaped(packets, own, w, ready);
+      const time = `за ${((w.to - w.from) / 1000).toFixed(1)} с${calm ? `; ${calm}` : ''}`;
       check(`${w.name}: наружу не ушло ни одного пакета`, recorded && found.length === 0 && w.to > w.from, note ? `${note}; ${time}` : time);
     }
     // Окна выше начинаются, когда процесс уже убит. Здесь — и сам миг падения.
@@ -860,30 +976,32 @@ function throughSocks(port, user, password, host) {
   });
 }
 
-async function testProbeBypass(config, sub, server) {
+/** `servers` — несколько: один сервер может молчать и сам по себе, и это не наша ошибка. */
+async function testProbeBypass(config, servers) {
   say('\nПроверка задержек при включённом VPN идёт мимо него');
-  if (!server) return check('есть сервер для проверки', null, 'все серверы на одних адресах, пропущено');
+  if (!servers.length) return check('есть сервер для проверки', null, 'все серверы на одних адресах, пропущено');
   const result = await connect('best', config);
   check('подключение', result.ok, result.ok ? '' : `ошибка: ${result.error}`);
   if (!result.ok) return disconnect();
   const own = ownAddresses();
   const capture = startCapture();
   const socket = net.connect(NAMES.pipe);
-  let answered = false;
+  let answered = [];
   try {
     const answer = await new Promise((resolve, reject) => {
       let text = '';
       socket.setTimeout(15000, () => reject(new Error('служба не ответила')));
       socket.on('error', reject);
-      socket.on('connect', () => socket.write(JSON.stringify({ cmd: 'probe', items: [{ server: 's1', config: server.config }] }) + '\n'));
+      socket.on('connect', () => socket.write(JSON.stringify({ cmd: 'probe', items: servers.map(({ config }, i) => ({ server: `s${i + 1}`, config })) }) + '\n'));
       socket.on('data', (chunk) => { text += chunk; if (text.includes('\n')) resolve(JSON.parse(text.split('\n')[0])); });
     });
-    if (answer.type === 'probe') answered = await throughSocks(answer.port, 'r0-0', answer.password, 'www.gstatic.com');
+    if (answer.type === 'probe') answered = await Promise.all(servers.map((_, i) => throughSocks(answer.port, `r${i}-0`, answer.password, 'www.gstatic.com')));
   } finally {
     socket.destroy();
     const { packets } = capture.stop();
-    const direct = outgoing(packets, own).filter((p) => server.ips.has(p.dst)).length;
-    check('сервер ответил на проверку', answered);
+    const direct = outgoing(packets, own).filter((p) => servers.some(({ ips }) => ips.has(p.dst))).length;
+    const alive = answered.filter(Boolean).length;
+    check('серверы отвечают на проверку', alive > 0, `${alive} из ${servers.length}`);
     check('пакеты к нему шли через настоящий адаптер', direct > 0);
     await disconnect();
   }
@@ -937,27 +1055,106 @@ function rescue(stop = false) {
   return left > 0;
 }
 
+/**
+ * Программа, которая закроет соединения, пока её последние данные ещё не дошли. Перед закрытием пакетам
+ * ставится срок жизни в один узел: дальше роутера они не уходят, сервер молчит, и Windows повторяет
+ * данные около 10 секунд, хотя программы уже нет.
+ */
+async function closingProgram(host, port = 443) {
+  const code = [
+    `$all = 1..4 | ForEach-Object { $s = New-Object Net.Sockets.Socket([Net.Sockets.AddressFamily]::InterNetwork, [Net.Sockets.SocketType]::Stream, [Net.Sockets.ProtocolType]::Tcp); $s.Connect('${host}', ${port}); $s }`,
+    '[Console]::Out.WriteLine((($all | ForEach-Object { $_.LocalEndPoint.Port }) -join " ")); [Console]::Out.Flush(); [void][Console]::In.ReadLine()',
+    '$all | ForEach-Object { $_.Ttl = 1; [void]$_.Send((New-Object byte[] 700)); $_.Close() }',
+    '[Console]::Out.WriteLine("ok"); [Console]::Out.Flush(); Start-Sleep 60',
+  ].join('; ');
+  const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', code], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+  child.on('error', () => {});
+  child.stdin.on('error', () => {});
+  const lines = readline.createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  const line = () => Promise.race([lines.next().then(({ value }) => value ?? ''), sleep(8000).then(() => '')]);
+  const ports = new Set((await line()).split(' ').map(Number).filter(Boolean));
+  return {
+    ports,
+    /** Закрывает соединения и саму программу. Ответ — сколько соединений Windows ещё ведёт без неё. */
+    async die() {
+      child.stdin.write('\n');
+      const closed = (await line()) === 'ok';
+      spawnSync('taskkill.exe', ['/F', '/PID', String(child.pid)], { stdio: 'ignore' });
+      return closed ? this.left() : 0;
+    },
+    left: () => connections().filter((c) => c.protocol === 'TCP' && c.pid === child.pid && ports.has(Number(c.port))).length,
+  };
+}
+
+/** Данные уже закрытой программы: Kill Switch не должен выпускать и их. */
+async function testTails(config, adapter) {
+  say('\nПрограмма закрыта, а Windows ещё досылает её данные');
+  const own = ownAddresses();
+  await killSwitch(true);
+  const host = (await opens('9.9.9.9', 443, 1500)) ? '9.9.9.9' : '1.1.1.1';
+  const capture = startCapture();
+  const marks = [await beacon(adapter.gateway)];
+  let [plain, second, on] = [null, null, null];
+  try {
+    // Контроль: без VPN хвост живёт дольше, чем включается VPN. Иначе проверять нечего.
+    plain = await closingProgram(host);
+    plain.kept = await plain.die();
+    plain.at = Date.now();
+    await sleep(10000);
+    second = await closingProgram(host);
+    second.kept = await second.die();
+    second.at = Date.now();
+    const result = await connect('best', config);
+    check('подключение с Kill Switch', result.ok, result.ok ? '' : `ошибка: ${result.error}`);
+    if (!result.ok) return;
+    on = Date.now();
+    second.rest = second.left();
+    await sleep(Math.max(3000, second.at + 10000 - on));
+    marks.push(await beacon(adapter.gateway));
+  } finally {
+    const { packets } = capture.stop();
+    if (on) {
+      const recorded = marks.length === 2 && marks.every((m) => beaconSeen(packets, own, adapter.gateway, m));
+      check('запись шла всё время проверки', recorded);
+      const data = (ports, from, to) => outgoing(packets, own).filter((p) => p.protocol === 'TCP' && ports.has(p.from) && p.time > from && p.time <= to);
+      // Полсекунды — запас на разницу часов.
+      const wait = on - second.at + 500;
+      const control = data(plain.ports, plain.at + wait, plain.at + 10000).length;
+      const after = data(second.ports, on + 500, second.at + 10000);
+      const usable = recorded && plain.kept > 0 && second.kept > 0 && control > 0;
+      say(`  без VPN за то же время Windows дослала пакетов: ${control}`);
+      check('мимо VPN данные закрытой программы не ушли', usable || after.length ? recorded && after.length === 0 : null, after.length ? `ушло: ${summary(after, (p) => p.kind ?? '')}` : usable ? `соединений было ${second.kept}, после включения осталось ${second.rest}` : 'Windows закончила раньше, пропущено');
+    }
+    await disconnect();
+  }
+}
+
 /** Этап 7. Каждая часть сама подключается и отключается; сбой одной не отменяет остальные. */
 async function testNetwork(sub, base, only) {
   const config = sub.balancer ?? sub.vless ?? sub.hysteria;
   if (!config) return check('есть сервер для проверки Kill Switch', null, 'пропущено');
   const adapter = realAdapter();
   if (only === 'old') {
-    try { return await testOldConnections(config, adapter); } finally { await killSwitch(false); }
+    try {
+      await testOldConnections(config, adapter);
+      return await testTails(config, adapter);
+    } finally { await killSwitch(false); }
   }
   say(`  Дальше проверка выключает и включает адаптер «${adapter.name}». Если он остался выключен:`);
   say(`  Enable-NetAdapter -Name '${adapter.name}'`);
   const busy = await sub.ips(config);
-  let other = null;
+  const others = [];
   for (const candidate of sub.singles.slice(0, 20)) {
     const ips = await sub.ips(candidate);
-    if (ips.size && ![...ips].some((ip) => busy.has(ip))) { other = { config: candidate, ips }; break; }
+    if (ips.size && ![...ips].some((ip) => busy.has(ip))) others.push({ config: candidate, ips });
+    if (others.length === 5) break;
   }
   const parts = [
     ['Kill Switch', () => testKillSwitch(config, base, adapter)],
     ['старые соединения', () => testOldConnections(config, adapter)],
+    ['данные закрытой программы', () => testTails(config, adapter)],
     ['смена сети', () => testSwitches(config, base, adapter)],
-    ['проверка задержек', () => testProbeBypass(config, sub, other)],
+    ['проверка задержек', () => testProbeBypass(config, others)],
     ['TXT', () => (sub.vless ? testTxt(sub.vless) : null)],
     ['удаление', () => testUninstall(config, base)],
   ];
@@ -1310,6 +1507,117 @@ async function testOutages(sub, base, modes) {
   check('«Отключить» снимает блокировку', filterCount() === 0 && (await status()).blocked === false);
 }
 
+/** Внешний адрес, каким его видит один сайт. Соединение каждый раз новое. */
+async function ipAt(host) {
+  const answer = await get(host === 'ipinfo.io' ? 'https://ipinfo.io/ip' : `https://${host}`, { family: 4 });
+  return answer?.status === 200 && net.isIPv4(answer.body) ? answer.body : null;
+}
+
+/** Меняет выбор сайтов и локаций на ходу. `servers` — элементы подписки для локаций. */
+async function changeSites(sites, since, { apps = [], places = {}, servers = {} } = {}) {
+  await chooseApps('except', apps, { places, sites, servers });
+  await sleep(300);
+  const count = sites.sites.length;
+  const now = await waitFor((s) => s.state === 'on' && (count ? s.sites?.mode === sites.mode && s.sites.count === count : !s.sites), 45);
+  check('новый выбор включился сам', now?.state === 'on' && (now.sites?.count ?? 0) === count);
+  check('таймер сессии не сбросился', now?.since === since);
+}
+
+/**
+ * «Сайты» и свои локации. Два сайта называют внешний адрес: icanhazip.com выбираем, ipinfo.io — нет.
+ * Сами адреса в отчёт не попадают.
+ */
+async function testSites(sub, base) {
+  const [CHOSEN, OTHER] = ['icanhazip.com', 'ipinfo.io'];
+  const config = sub.vless ?? sub.hysteria ?? sub.balancer;
+  if (!config) return check('есть сервер для проверки «Сайтов»', null, 'пропущено');
+  const adapter = realAdapter();
+  /** Дороги обоих сайтов: `past` — мимо VPN, иначе адрес, которого ждём, или просто «не ваш». */
+  const roads = async (chosen, other) => {
+    for (const [name, host, want] of [['выбранный сайт', CHOSEN, chosen], ['остальные сайты', OTHER, other]]) {
+      const ip = await ipAt(host);
+      const ok = ip === null ? false : want === 'past' ? ip === base.ip : want === 'vpn' ? ip !== base.ip : ip === want;
+      check(`${name}: ${want === 'past' ? 'без VPN' : want === 'vpn' ? 'через VPN' : 'через свою локацию'}`, ok, ip === null ? 'адрес не узнали' : '');
+    }
+  };
+  try {
+    say('\n«Сайты»: подготовка, ищем вторую локацию с другим адресом');
+    let place = null;
+    const first = await connect('s1', config);
+    check('подключение', first.ok, first.ok ? '' : `ошибка: ${first.error}`);
+    if (!first.ok) return;
+    const main = await ipAt(CHOSEN);
+    for (const candidate of sub.singles.filter((one) => one !== config).slice(0, 6)) {
+      const tried = await connect('s2', candidate, 20);
+      const ip = tried.ok ? await ipAt(CHOSEN) : null;
+      if (ip && ip !== main && ip !== base.ip) { place = { config: candidate, ip }; break; }
+    }
+    check('вторая локация нашлась', place ? true : null, place ? '' : 'локации проверить не на чем');
+
+    say('\n«Сайты»: все, кроме одного');
+    const on = await connect('s1', config);
+    if (!on.ok) return check('подключение', false, `ошибка: ${on.error}`);
+    await changeSites({ mode: 'except', sites: [CHOSEN], places: {} }, on.since);
+    await roads('past', 'vpn');
+    const seen = resolverSeen();
+    check('DNS остальных сайтов идёт не через провайдера', seen !== null && seen !== base.resolver, seen === null ? 'имя не разрешилось' : '');
+    for (const server of base.localDns) check('запрос DNS на роутер мимо VPN заблокирован', !(await rawDns(server)));
+    check('IPv6 не проходит', !(await ipv6Works()), base.ipv6 ? '' : 'в вашей сети IPv6 нет: проверка формальная');
+
+    say('\n«Сайты»: только один');
+    await changeSites({ mode: 'only', sites: [CHOSEN], places: {} }, on.since);
+    await roads('vpn', 'past');
+
+    if (place) {
+      const servers = { s2: place.config };
+      say('\n«Сайты»: у выбранного своя локация');
+      await changeSites({ mode: 'except', sites: [CHOSEN], places: { [CHOSEN]: 's2' } }, on.since, { servers });
+      await roads(place.ip, 'vpn');
+
+      say('\n«Приложения»: своя локация у curl, она сильнее выбора сайтов');
+      await changeSites({ mode: 'except', sites: [CHOSEN], places: {} }, on.since, { apps: [CURL], places: { [CURL]: 's2' }, servers });
+      const curl = await curlIp();
+      check('curl открывает выбранный сайт через свою локацию', curl === place.ip, curl === null ? 'адрес не узнали' : '');
+      await roads('past', 'vpn');
+    }
+
+    say('\n«Сайты»: убитое ядро с Kill Switch');
+    await changeSites({ mode: 'except', sites: [CHOSEN], places: {} }, on.since);
+    await killSwitch(true);
+    const own = ownAddresses();
+    const capture = startCapture();
+    const from = Date.now();
+    const begin = await beacons(adapter.gateway);
+    const quiet = spray('8.8.8.8');
+    let packets = [];
+    let last = [];
+    try {
+      const xray = xrayPid(servicePid());
+      if (xray) spawnSync('taskkill.exe', ['/F', '/PID', String(xray)], { stdio: 'ignore' });
+      await sleep(700);
+      const again = await waitFor((s) => s.state === 'on', 60);
+      check('VPN вернулся с тем же выбором', !!xray && again?.state === 'on' && again.sites?.count === 1);
+      await roads('past', 'vpn');
+    } finally {
+      quiet();
+      last = await beacons(adapter.gateway);
+      packets = capture.stop().packets;
+    }
+    const recorded = recordedAll(packets, own, adapter.gateway, begin, last);
+    const found = marked(packets, own, base, from, Date.now());
+    check('пробные запросы мимо VPN не ушли', recorded.ok && found.length === 0, found.length ? `ушло: ${summary(found)}` : recorded.text);
+    await killSwitch(false);
+
+    say('\n«Сайты»: ничего не выбрано');
+    await changeSites({ mode: 'except', sites: [], places: {} }, on.since);
+    await roads('vpn', 'vpn');
+  } finally {
+    try { await chooseApps('except', []); } catch { /* службы нет */ }
+    await disconnect();
+    try { await killSwitch(false); } catch { /* службы нет */ }
+  }
+}
+
 async function testApps(sub, base) {
   // Без балансера: у одного сервера дорогу закрыть проще и вернее.
   const config = sub.vless ?? sub.hysteria ?? sub.balancer;
@@ -1584,6 +1892,8 @@ async function main() {
   if (!base.ip) throw new Error('без VPN не удалось узнать внешний адрес: проверьте, что интернет работает');
   say(`  интернет без VPN работает; IPv6 в сети: ${base.ipv6 ? 'есть' : 'нет'}`);
 
+  if ([undefined, 'net', 'kill'].includes(process.argv[2])) await settle();
+
   // node scripts/live-test.mjs balancer [имя локации] — только проверка балансера.
   if (process.argv[2] === 'balancer') {
     const name = process.argv.slice(3).join(' ').trim();
@@ -1613,6 +1923,14 @@ async function main() {
     return;
   }
 
+  // node scripts/live-test.mjs sites — только «Сайты» и свои локации.
+  if (process.argv[2] === 'sites') {
+    await testSites(sub, base);
+    say('\nВ конце');
+    check('интернет работает как до проверки', (await externalIp()) === base.ip);
+    return;
+  }
+
   // node scripts/live-test.mjs outage [only|except] — только обрыв сервера с выбором программ.
   if (process.argv[2] === 'outage') {
     const mode = process.argv[3];
@@ -1623,9 +1941,12 @@ async function main() {
     return;
   }
 
-  // node scripts/live-test.mjs kill — только гибель ядра, много раз подряд.
+  // node scripts/live-test.mjs kill — старые соединения, гибель ядра и службы много раз подряд.
   if (process.argv[2] === 'kill') {
-    await testKills(sub.balancer ?? sub.vless ?? sub.hysteria, base, realAdapter());
+    const config = sub.balancer ?? sub.vless ?? sub.hysteria;
+    await testOldConnections(config, realAdapter());
+    await testTails(config, realAdapter());
+    await testKills(config, base, realAdapter());
     say('\nВ конце');
     check('интернет работает как до проверки', (await externalIp()) === base.ip);
     return;
@@ -1659,6 +1980,7 @@ async function main() {
   if (any && main) await testRecovery(main, base);
   if (any) await testNetwork(sub, base);
   if (any) await testApps(sub, base);
+  if (any) await testSites(sub, base);
 
   await disconnect();
   say('\nВ конце');

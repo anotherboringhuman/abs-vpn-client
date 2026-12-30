@@ -11,7 +11,7 @@
       "https://www.absvpn.top/app/app.json",
       "https://raw.githubusercontent.com/anotherboringhuman/app-config/main/app.json"
     ],
-    "downloads": ["https://download.another.cool/app/"]
+    "downloads": ["https://github.com/anotherboringhuman/abs-vpn-client/releases/latest/download/", "https://download.another.cool/app/"]
   },
   "links": {
     "getKey": "https://t.me/abs_vpnbot",

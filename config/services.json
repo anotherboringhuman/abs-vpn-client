@@ -1,0 +1,144 @@
+{
+  "source": {
+    "domains": "v2fly/domain-list-community@4cd51a28285acfbbc095d6e1d92dd625b9e365f0",
+    "icons": "simple-icons@16.42.0"
+  },
+  "groups": [
+    {
+      "id": "media",
+      "ru": "Видео и музыка",
+      "en": "Video and music",
+      "services": [
+        { "id": "youtube", "ru": "YouTube", "lists": ["youtube"], "icon": "youtube", "words": "ютуб ютюб" },
+        { "id": "netflix", "ru": "Netflix", "lists": ["netflix"], "icon": "netflix", "words": "нетфликс" },
+        { "id": "spotify", "ru": "Spotify", "lists": ["spotify"], "icon": "spotify", "words": "спотифай" },
+        { "id": "tiktok", "ru": "TikTok", "lists": ["tiktok"], "icon": "tiktok", "words": "тикток тик ток" },
+        { "id": "twitch", "ru": "Twitch", "lists": ["twitch"], "icon": "twitch", "words": "твич" },
+        { "id": "soundcloud", "ru": "SoundCloud", "lists": ["soundcloud"], "icon": "soundcloud", "words": "саундклауд" },
+        { "id": "apple-music", "ru": "Apple Music", "lists": ["apple-music"], "icon": "applemusic", "words": "эпл мьюзик" },
+        { "id": "hdrezka", "ru": "HDRezka", "lists": ["hdrezka"], "icon": "own", "words": "резка rezka" },
+        { "id": "disney", "ru": "Disney+", "lists": ["disney"], "icon": "own", "words": "дисней" },
+        { "id": "hbo", "ru": "HBO Max", "lists": ["hbo"], "icon": "hbomax", "wide": true, "words": "хбо" },
+        { "id": "prime-video", "ru": "Prime Video", "lists": ["primevideo"], "icon": "primevideo@14.15.0", "wide": true, "words": "прайм amazon" },
+        { "id": "vimeo", "ru": "Vimeo", "lists": ["vimeo"], "icon": "vimeo", "words": "вимео" }
+      ]
+    },
+    {
+      "id": "social",
+      "ru": "Общение",
+      "en": "Social",
+      "services": [
+        { "id": "telegram", "ru": "Telegram", "lists": ["telegram"], "ips": ["91.105.192.0/23", "91.108.4.0/22", "91.108.8.0/21", "91.108.16.0/21", "91.108.56.0/22", "149.154.160.0/20", "185.76.151.0/24"], "icon": "telegram", "words": "телеграм телега тг" },
+        { "id": "whatsapp", "ru": "WhatsApp", "lists": ["whatsapp"], "ips": ["31.13.24.0/21", "31.13.64.0/18", "45.64.40.0/22", "57.141.0.0/24", "57.141.2.0/23", "57.141.4.0/23", "57.141.6.0/24", "57.141.8.0/24", "57.141.10.0/24", "57.141.12.0/23", "57.141.14.0/24", "57.141.16.0/22", "57.141.20.0/24", "57.141.22.0/24", "57.141.24.0/24", "57.144.0.0/14", "66.220.144.0/20", "69.63.176.0/20", "69.171.224.0/19", "74.119.76.0/22", "102.132.96.0/20", "103.4.96.0/22", "129.134.0.0/17", "157.240.0.0/17", "157.240.192.0/18", "163.70.128.0/17", "163.77.132.0/23", "163.77.136.0/23", "163.77.160.0/20", "173.252.64.0/18", "179.60.192.0/22", "185.60.216.0/22", "185.89.216.0/22", "204.15.20.0/22"], "neighbours": ["instagram", "facebook", "threads"], "icon": "whatsapp", "words": "ватсап вотсап вацап" },
+        { "id": "instagram", "ru": "Instagram", "lists": ["instagram"], "icon": "instagram", "words": "инстаграм инста" },
+        { "id": "facebook", "ru": "Facebook", "lists": ["facebook"], "icon": "facebook", "words": "фейсбук messenger" },
+        { "id": "discord", "ru": "Discord", "lists": ["discord"], "ips": ["66.22.192.0/18"], "icon": "discord", "words": "дискорд" },
+        { "id": "x", "ru": "X (Twitter)", "lists": ["twitter"], "icon": "x", "words": "твиттер twitter икс" },
+        { "id": "threads", "ru": "Threads", "lists": ["threads"], "icon": "threads", "words": "тредс" },
+        { "id": "signal", "ru": "Signal", "lists": ["signal"], "icon": "signal", "words": "сигнал" },
+        { "id": "viber", "ru": "Viber", "lists": ["viber"], "icon": "viber", "words": "вайбер" },
+        { "id": "reddit", "ru": "Reddit", "lists": ["reddit"], "icon": "reddit", "words": "реддит" },
+        { "id": "pinterest", "ru": "Pinterest", "lists": ["pinterest"], "icon": "pinterest", "words": "пинтерест" },
+        { "id": "linkedin", "ru": "LinkedIn", "lists": ["linkedin"], "icon": "linkedin@13.21.0", "words": "линкедин" },
+        { "id": "snapchat", "ru": "Snapchat", "lists": ["snap"], "icon": "snapchat", "words": "снапчат" }
+      ]
+    },
+    {
+      "id": "ai",
+      "ru": "Нейросети",
+      "en": "AI",
+      "services": [
+        { "id": "chatgpt", "ru": "ChatGPT", "lists": ["openai"], "icon": "openai@15.22.0", "color": "000000", "words": "чатгпт чат гпт openai sora" },
+        { "id": "claude", "ru": "Claude", "lists": ["anthropic"], "icon": "claude", "words": "клод anthropic" },
+        { "id": "gemini", "ru": "Gemini", "lists": ["google-gemini"], "icon": "googlegemini", "words": "джемини гемини google" },
+        { "id": "perplexity", "ru": "Perplexity", "lists": ["perplexity"], "icon": "perplexity", "words": "перплексити" },
+        { "id": "grok", "ru": "Grok", "lists": ["xai"], "icon": "own", "words": "грок xai" },
+        { "id": "deepseek", "ru": "DeepSeek", "lists": ["deepseek"], "icon": "deepseek", "words": "дипсик" },
+        { "id": "copilot", "ru": "GitHub Copilot", "lists": ["github-copilot"], "icon": "githubcopilot", "words": "копайлот" },
+        { "id": "cursor", "ru": "Cursor", "lists": ["cursor"], "icon": "cursor", "words": "курсор" },
+        { "id": "elevenlabs", "ru": "ElevenLabs", "lists": ["elevenlabs"], "icon": "elevenlabs", "words": "елевенлабс" },
+        { "id": "suno", "ru": "Suno", "lists": ["suno"], "icon": "suno", "words": "суно" }
+      ]
+    },
+    {
+      "id": "games",
+      "ru": "Игры",
+      "en": "Games",
+      "services": [
+        { "id": "steam", "ru": "Steam", "lists": ["steam"], "icon": "steam", "words": "стим" },
+        { "id": "epic-games", "ru": "Epic Games", "lists": ["epicgames"], "icon": "epicgames", "words": "эпик fortnite фортнайт" },
+        { "id": "playstation", "ru": "PlayStation", "lists": ["playstation"], "icon": "playstation", "words": "плейстейшен ps4 ps5 sony" },
+        { "id": "xbox", "ru": "Xbox", "lists": ["xbox"], "apart": ["minecraft"], "icon": "xbox@12.4.0", "words": "иксбокс" },
+        { "id": "roblox", "ru": "Roblox", "lists": ["roblox"], "icon": "roblox", "words": "роблокс" },
+        { "id": "riot", "ru": "Riot Games", "lists": ["riot"], "icon": "riotgames", "words": "лига легенд valorant валорант lol" },
+        { "id": "battle-net", "ru": "Battle.net", "lists": ["blizzard"], "icon": "battledotnet", "words": "близзард blizzard overwatch diablo warcraft" },
+        { "id": "ea", "ru": "EA", "lists": ["ea"], "icon": "ea", "wide": true, "words": "electronic arts apex fifa" },
+        { "id": "nintendo", "ru": "Nintendo", "lists": ["nintendo"], "icon": "nintendoswitch@13.21.0", "words": "нинтендо switch" },
+        { "id": "minecraft", "ru": "Minecraft", "lists": ["mojang"], "icon": "own", "words": "майнкрафт mojang" },
+        { "id": "supercell", "ru": "Supercell", "lists": ["supercell"], "icon": "supercell", "words": "суперселл brawl stars clash royale бравл старс" },
+        { "id": "faceit", "ru": "FACEIT", "lists": ["faceit"], "icon": "faceit", "words": "фейсит" },
+        { "id": "genshin", "ru": "Genshin Impact", "lists": ["hoyoverse", "mihoyo"], "icon": "own", "words": "геншин hoyoverse honkai zenless" },
+        { "id": "tarkov", "ru": "Escape from Tarkov", "lists": ["escapefromtarkov"], "icon": "own", "words": "тарков eft" }
+      ]
+    },
+    {
+      "id": "work",
+      "ru": "Работа и учёба",
+      "en": "Work and study",
+      "services": [
+        { "id": "google", "ru": "Google", "lists": ["google"], "apart": ["youtube", "gemini"], "without": ["blogspot", "firebase"], "drop": ["appspot.com", "web.app", "run.app", "cloudfunctions.net"], "icon": "google", "words": "гугл поиск почта карты gmail" },
+        { "id": "microsoft", "ru": "Microsoft", "lists": ["microsoft"], "apart": ["xbox", "github"], "without": ["azure"], "drop": ["windows.net", "cloudapp.net", "github.io"], "icon": "microsoft@12.4.0", "words": "майкрософт windows office teams outlook bing" },
+        { "id": "apple", "ru": "Apple", "lists": ["apple"], "apart": ["apple-music"], "icon": "apple", "words": "эпл icloud app store" },
+        { "id": "github", "ru": "GitHub", "lists": ["github"], "apart": ["copilot"], "drop": ["github.io"], "icon": "github", "words": "гитхаб npm" },
+        { "id": "notion", "ru": "Notion", "lists": ["notion"], "icon": "notion", "words": "ноушен" },
+        { "id": "figma", "ru": "Figma", "lists": ["figma"], "icon": "figma", "words": "фигма" },
+        { "id": "canva", "ru": "Canva", "lists": ["canva"], "icon": "canva@15.22.0", "words": "канва" },
+        { "id": "zoom", "ru": "Zoom", "lists": ["zoom"], "icon": "zoom", "wide": true, "words": "зум" },
+        { "id": "slack", "ru": "Slack", "lists": ["slack"], "icon": "slack@15.22.0", "words": "слак" },
+        { "id": "adobe", "ru": "Adobe", "lists": ["adobe"], "icon": "adobe@13.21.0", "words": "адоб photoshop" },
+        { "id": "jetbrains", "ru": "JetBrains", "lists": ["jetbrains"], "icon": "jetbrains", "words": "джетбрейнс" },
+        { "id": "docker", "ru": "Docker", "lists": ["docker"], "icon": "docker", "words": "докер" },
+        { "id": "dropbox", "ru": "Dropbox", "lists": ["dropbox"], "icon": "dropbox", "words": "дропбокс" },
+        { "id": "trello", "ru": "Trello", "lists": ["trello"], "icon": "trello", "words": "трелло" },
+        { "id": "duolingo", "ru": "Duolingo", "lists": ["duolingo"], "icon": "duolingo", "words": "дуолинго" },
+        { "id": "coursera", "ru": "Coursera", "lists": ["coursera"], "icon": "coursera", "words": "курсера" },
+        { "id": "patreon", "ru": "Patreon", "lists": ["patreon"], "icon": "patreon", "words": "патреон" }
+      ]
+    },
+    {
+      "id": "russia",
+      "ru": "Российские",
+      "en": "Russian",
+      "services": [
+        { "id": "yandex", "ru": "Яндекс", "en": "Yandex", "lists": ["yandex"], "apart": ["kinopoisk"], "icon": "own", "words": "yandex такси почта" },
+        { "id": "vk", "ru": "ВКонтакте", "en": "VK", "lists": ["vk"], "icon": "vk", "words": "вк vk mail" },
+        { "id": "gosuslugi", "ru": "Госуслуги", "en": "Gosuslugi", "lists": ["category-gov-ru"], "icon": "own", "words": "gosuslugi налоговая мос" },
+        { "id": "sber", "ru": "Сбер", "en": "Sber", "lists": ["sber"], "apart": ["2gis"], "icon": "own", "words": "сбербанк sberbank okko" },
+        { "id": "tbank", "ru": "Т-Банк", "en": "T-Bank", "lists": ["tbank-ru"], "icon": "own", "words": "тинькофф tinkoff тбанк" },
+        { "id": "ozon", "ru": "Ozon", "lists": ["ozon"], "icon": "own", "words": "озон" },
+        { "id": "wildberries", "ru": "Wildberries", "lists": ["wildberries"], "icon": "own", "words": "вайлдберриз вб wb" },
+        { "id": "avito", "ru": "Авито", "en": "Avito", "lists": ["avito"], "icon": "own", "words": "avito" },
+        { "id": "kinopoisk", "ru": "Кинопоиск", "en": "Kinopoisk", "lists": ["kinopoisk"], "icon": "kinopoisk", "words": "kinopoisk" },
+        { "id": "rutube", "ru": "Rutube", "lists": ["rutube"], "icon": "own", "words": "рутуб" },
+        { "id": "2gis", "ru": "2ГИС", "en": "2GIS", "lists": ["2gis"], "icon": "own", "words": "2gis дубль" },
+        { "id": "hh", "ru": "hh.ru", "lists": ["headhunter"], "icon": "own", "words": "хедхантер headhunter работа" }
+      ]
+    },
+    {
+      "id": "other",
+      "ru": "Разное",
+      "en": "Other",
+      "services": [
+        { "id": "rutracker", "ru": "RuTracker", "lists": ["rutracker"], "icon": "own", "words": "рутрекер торрент" },
+        { "id": "booking", "ru": "Booking.com", "lists": ["booking"], "icon": "bookingdotcom", "words": "букинг" },
+        { "id": "airbnb", "ru": "Airbnb", "lists": ["airbnb"], "icon": "airbnb", "words": "эйрбнб" },
+        { "id": "amazon", "ru": "Amazon", "lists": ["amazon"], "apart": ["prime-video"], "without": ["aws"], "icon": "amazon@14.15.0", "words": "амазон" },
+        { "id": "ebay", "ru": "eBay", "lists": ["ebay"], "icon": "ebay", "wide": true, "words": "ебей" },
+        { "id": "paypal", "ru": "PayPal", "lists": ["paypal"], "icon": "paypal", "words": "пейпал" },
+        { "id": "binance", "ru": "Binance", "lists": ["binance"], "icon": "binance", "words": "бинанс" },
+        { "id": "bybit", "ru": "Bybit", "lists": ["bybit"], "icon": "own", "words": "байбит" },
+        { "id": "speedtest", "ru": "Speedtest", "lists": ["speedtest"], "icon": "speedtest", "words": "спидтест ookla" }
+      ]
+    }
+  ]
+}

@@ -6,7 +6,7 @@ import { Notice } from '../components/Controls';
 import { ListGroup } from '../components/Lists';
 import { useI18n } from '../i18n';
 import { openAndroidVpnSettings } from '../platform';
-import { chosenApps } from '../state/apps';
+import { pastVpn, splitOf } from '../state/choice';
 import { useLayout } from '../state/hooks';
 import { useRouter } from '../state/router';
 import { useSnapshot } from '../vpn/context';
@@ -17,7 +17,7 @@ export function KillSwitchScreen(): ReactElement {
   const { t } = useI18n();
   const { back } = useRouter();
   const phone = useLayout().kind === 'phone';
-  const split = chosenApps(useSnapshot().settings.apps).length > 0;
+  const split = pastVpn(splitOf(useSnapshot().settings.apps));
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

@@ -28,12 +28,15 @@ import android.os.Message
 import android.os.Messenger
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
+import android.os.Process
 import android.os.SystemClock
+import android.system.OsConstants
 import android.provider.Settings
 
 import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.Inet6Address
+import java.net.InetSocketAddress
 import java.net.URL
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -149,7 +152,7 @@ class AbsVpnService : VpnService() {
         const val MSG_STATUS = 2
         const val MSG_DISCONNECT = 3
 
-        /** Выбор приложений поменялся: он уже записан, поставить его на туннель. */
+        /** Выбор приложений, сайтов или локаций поменялся: он уже записан, поставить его на туннель. */
         const val MSG_APPS = 4
         const val KEY_STATUS = "status"
         const val KEY_KILLED = "killed"
@@ -160,6 +163,12 @@ class AbsVpnService : VpnService() {
         /** Выбраны приложения: режим и сколько их. Нет ключей — через VPN идут все. */
         const val KEY_SPLIT_MODE = "split_mode"
         const val KEY_SPLIT_COUNT = "split_count"
+
+        /** Сколько из них идёт через свою локацию. */
+        const val KEY_SPLIT_PLACED = "split_placed"
+
+        /** Выбраны сайты: `{"mode":…,"count":…,"placed":…}`. */
+        const val KEY_SITES = "sites"
 
         private const val CHANNEL = "vpn"
         private const val NOTIFICATION_ID = 1
@@ -234,6 +243,12 @@ class AbsVpnService : VpnService() {
     /** Как записан список у последнего туннеля: см. [Split.names]. */
     private var twice = false
     private var launch: Launch? = null
+    /** Номера приложений со своей локацией, с которыми запущено ядро. */
+    private var uids: Map<String, Int> = emptyMap()
+    /** Ядро работает с сайтами и локациями из запуска. Читают оба потока. */
+    @Volatile private var chosen: Launch? = null
+    /** Сколько приложений из `uids` есть на телефоне. */
+    @Volatile private var placed = 0
     private var uplink: Uplink? = null
     /** Сколько проверок подряд ядро не отвечает «работаю». */
     private var deadChecks = 0
@@ -505,10 +520,16 @@ class AbsVpnService : VpnService() {
             putBoolean(KEY_KILLED, killed)
             lockdown?.let { putBoolean(KEY_LOCKDOWN, it) }
             val split = this@AbsVpnService.split
-            if (!split.all) {
+            val placed = this@AbsVpnService.placed
+            // В «Все, кроме выбранных» приложения со своей локацией остаются внутри VPN: в правилах
+            // туннеля их нет, а в выборе человека они есть.
+            val count = split.apps.size + if (split.only) 0 else placed
+            if (count > 0) {
                 putString(KEY_SPLIT_MODE, split.mode)
-                putInt(KEY_SPLIT_COUNT, split.apps.size)
+                putInt(KEY_SPLIT_COUNT, count)
+                putInt(KEY_SPLIT_PLACED, placed)
             }
+            chosen?.sites?.let { putString(KEY_SITES, it) }
         }
         try {
             client.send(message)
@@ -563,10 +584,15 @@ class AbsVpnService : VpnService() {
             .setShowWhen(false)
             .setOnlyAlertOnce(true)
             .setCategory(Notification.CATEGORY_SERVICE)
-        // «Защищено» не про все приложения: говорим об этом и здесь.
+        // «Защищено» не про все приложения или сайты: говорим об этом и здесь.
         val split = this.split
-        if (state == TunnelState.ON && !split.all) {
-            builder.setContentText(if (split.only) labels?.only else labels?.except)
+        if (state == TunnelState.ON) {
+            val apps = if (split.all) null else if (split.only) labels?.only else labels?.except
+            val sites = if (chosen?.sites == null) null else labels?.sites?.ifEmpty { null }
+            val text = listOfNotNull(apps, sites).joinToString(" · ")
+            if (text.isNotEmpty()) {
+                builder.setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
+            }
         }
         packageManager.getLaunchIntentForPackage(packageName)?.let { open ->
             builder.setContentIntent(PendingIntent.getActivity(this, 0, open, immutable))
@@ -691,6 +717,8 @@ class AbsVpnService : VpnService() {
     }
 
     private fun stopCore() {
+        chosen = null
+        placed = 0
         try {
             Xray.stop()
         } catch (e: Xray.Failure) {
@@ -714,6 +742,17 @@ class AbsVpnService : VpnService() {
         packageManager.getApplicationInfo(name, 0).takeIf { it.flags and ApplicationInfo.FLAG_SYSTEM != 0 }?.uid
     } catch (e: PackageManager.NameNotFoundException) {
         null
+    }
+
+    /** Номера приложений, которым человек дал свою локацию. Удалённых здесь нет. */
+    private fun uidsOf(launch: Launch): Map<String, Int> =
+        launch.placedApps.mapNotNull { name -> uidOf(name)?.let { name to it } }.toMap()
+
+    /** Чьё соединение пришло в туннель. Отвечает система, и только приложению, чей VPN включён. */
+    private fun ownerOf(network: String, from: InetSocketAddress, to: InetSocketAddress): Int? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val protocol = if (network == "udp") OsConstants.IPPROTO_UDP else OsConstants.IPPROTO_TCP
+        return connectivity.getConnectionOwnerUid(protocol, from, to).takeIf { it != Process.INVALID_UID }
     }
 
     /** Кто должен идти мимо VPN сейчас: выбор человека и службы звонков. */
@@ -781,7 +820,30 @@ class AbsVpnService : VpnService() {
     }
 
     /**
-     * Выбор приложений поменял человек (`chosen`), или какое-то приложение поставили либо удалили.
+     * Сайты или локации уже не те, с которыми работает ядро: человек поменял выбор или поставил
+     * заново приложение со своей локацией — у него теперь другой номер. Туннель при этом тот же.
+     */
+    private fun coreOutdated(chosen: Boolean): Boolean {
+        val current = launch ?: return false
+        val fresh = if (chosen) Store.readLaunch(this) else null
+        if (fresh != null && fresh.server == current.server && fresh.choice != current.choice) {
+            launch = fresh
+            Store.saveLabels(Store.prefs(this), fresh.labels)
+            main.post { labels = fresh.labels }
+            return true
+        }
+        // Удалили приложение со своей локацией — остальным переподключение ни к чему.
+        val now = uidsOf(current)
+        if (now.any { (name, uid) -> uids[name] != uid }) return true
+        if (placed > now.size) {
+            placed = now.size
+            main.post { publish() }
+        }
+        return false
+    }
+
+    /**
+     * Выбор поменял человек (`chosen`), или какое-то приложение поставили либо удалили.
      *
      * Это не новое подключение: VPN уже работал, поэтому при неудаче он не выключается с ошибкой,
      * а пробует дальше, как при смене сети. Туннеля ещё нет — выбор прочитает само подключение.
@@ -790,20 +852,28 @@ class AbsVpnService : VpnService() {
         if (tun == null || Live.status.state == TunnelState.OFF) return
         rules = Store.readApps(this)
         val now = wantedSplit()
-        if (split.fits(now)) {
-            outdated = false
-            return
-        }
-        if (!chosen && !outdated && !split.leaks(now)) {
-            // Мимо VPN никто не идёт: туннель не трогаем, а на экране — сколько приложений без VPN
-            // на самом деле. Поставленное заново до следующего включения VPN идёт через него.
-            split = split.actual(::uidOf)
-            main.post { publish() }
+        val core = coreOutdated(chosen)
+        val gen = generation.get()
+        val fits = split.fits(now)
+        if (fits || !chosen && !outdated && !split.leaks(now)) {
+            if (fits) {
+                outdated = false
+            } else {
+                // Мимо VPN никто не идёт: туннель не трогаем, а на экране — сколько приложений без VPN
+                // на самом деле. Поставленное заново до следующего включения VPN идёт через него.
+                split = split.actual(::uidOf)
+                main.post { publish() }
+            }
+            if (core) {
+                // Туннель остаётся на месте, поэтому мимо VPN за это время никто не выйдет.
+                Journal.write("выбор сайтов или локаций изменился: перезапускаем ядро")
+                emit(Event.CoreLost, gen)
+                if (!waiting && awaiting != gen) recover(gen, ++recovery, 1)
+            }
             return
         }
         Journal.write("выбор приложений изменился: обновляем туннель")
         outdated = true
-        val gen = generation.get()
         // Пока Android меняет туннель, «Защищено» — неправда.
         emit(Event.CoreLost, gen)
         // Сразу, даже если сети нет: появится она раньше, чем запустится ядро.
@@ -862,16 +932,25 @@ class AbsVpnService : VpnService() {
         return try {
             val protect: (Int) -> Boolean = { fd -> protect(fd) }
             Xray.protectWith(protect)
+            Xray.findOwnersWith(::ownerOf)
             Xray.setDns(protect, up.dns)
+            uids = uidsOf(launch)
             // Со скачанными геобазами не вышло — пробуем со вшитыми: запуск мог быть подготовлен
             // для них.
             val begun = SystemClock.elapsedRealtime()
-            val config = Geo.dirs(this).firstNotNullOfOrNull { dir ->
+            val dirs = Geo.dirs(this)
+            fun accepted(config: String): String? = dirs.firstNotNullOfOrNull { dir ->
                 try {
-                    launch.configFor(tun.fd.toString(), dir).also { Xray.test(it) }
+                    Launch.ready(config, tun.fd.toString(), dir, uids).also { Xray.test(it) }
                 } catch (e: Xray.Failure) {
                     null
                 }
+            }
+            val picked = accepted(launch.config)
+            // С выбором сайтов и локаций ядро не запускается — без него: через VPN пойдут все.
+            val config = picked ?: launch.plain?.let {
+                Journal.write("ядро не приняло сайты и локации: запускаем без них")
+                accepted(it)
             }
             val checked = SystemClock.elapsedRealtime()
             if (config == null) {
@@ -880,6 +959,10 @@ class AbsVpnService : VpnService() {
                 return Start.REJECTED
             }
             Xray.run(config)
+            if (picked != null) {
+                chosen = launch
+                placed = if (launch.placed > 0) uids.size else 0
+            }
             Journal.write("ядро: проверка ${checked - begun} мс, запуск ${SystemClock.elapsedRealtime() - checked} мс")
             uplink = up
             Start.OK

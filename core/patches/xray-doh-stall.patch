@@ -1,0 +1,314 @@
+diff --git a/app/dns/nameserver_doh.go b/app/dns/nameserver_doh.go
+index 2f94b5c..1bd3297 100644
+--- a/app/dns/nameserver_doh.go
++++ b/app/dns/nameserver_doh.go
+@@ -4,10 +4,12 @@ import (
+ 	"bytes"
+ 	"context"
+ 	gotls "crypto/tls"
++	go_errors "errors"
+ 	"fmt"
+ 	"io"
+ 	"net/http"
+ 	"net/url"
++	"sync/atomic"
+ 	"time"
+ 
+ 	dns_feature "github.com/xtls/xray-core/app/dns/types"
+@@ -31,14 +33,52 @@ import (
+ // thus most of the DOH implementation is copied from udpns.go
+ type DoHNameServer struct {
+ 	cacheController *CacheController
+-	httpClient      *http.Client
++	client          atomic.Pointer[dohClient]
++	newClient       func() *http.Client
+ 	dohURL          string
+ 	clientIP        net.IP
+ }
+ 
++const (
++	// dohStall is how long a connection that has answered before may leave a
++	// query unanswered until the query is also sent over a new connection.
++	dohStall = 1500 * time.Millisecond
++	// dohConnect is the same for a connection that has not answered yet: it may
++	// still be connecting.
++	dohConnect = 3 * time.Second
++	// dohLinger is when the connection of a replaced client is closed: by then
++	// its last queries are over.
++	dohLinger = 10 * time.Second
++	// dohSlow limits dohStall on a connection that turned out to be just slow.
++	dohSlow = 6 * time.Second
++)
++
++// dohClient is an HTTP client with a connection of its own.
++type dohClient struct {
++	*http.Client
++	born time.Time
++	// answered tells that the connection has worked.
++	answered atomic.Bool
++	// stall is dohStall in nanoseconds, longer for a slow connection.
++	stall atomic.Int64
++}
++
++func (s *DoHNameServer) freshClient() *dohClient {
++	client := &dohClient{Client: s.newClient(), born: time.Now()}
++	client.stall.Store(int64(dohStall))
++	return client
++}
++
++// dohStatusError is an answer of the server, so its connection is fine.
++type dohStatusError int
++
++func (e dohStatusError) Error() string {
++	return fmt.Sprintf("DOH server returned code %d", int(e))
++}
++
+ // Close implements common.Closable.
+ func (s *DoHNameServer) Close() error {
+-	s.httpClient.CloseIdleConnections()
++	s.client.Load().CloseIdleConnections()
+ 	return s.cacheController.Close()
+ }
+ 
+@@ -55,63 +95,66 @@ func NewDoHNameServer(url *url.URL, dispatcher routing.Dispatcher, h2c bool, dis
+ 		dohURL:          url.String(),
+ 		clientIP:        clientIP,
+ 	}
+-	s.httpClient = &http.Client{
+-		Transport: &http2.Transport{
+-			Browser:         http2.Chromium,
+-			IdleConnTimeout: net.ConnIdleTimeout,
+-			ReadIdleTimeout: net.ChromeH2KeepAlivePeriod,
+-			DialTLSContext: func(ctx context.Context, network, addr string, cfg *gotls.Config) (net.Conn, error) {
+-				dest, err := net.ParseDestination(network + ":" + addr)
+-				if err != nil {
+-					return nil, err
+-				}
+-				var conn net.Conn
+-				if dispatcher != nil {
+-					dnsCtx := toDnsContext(ctx, s.dohURL)
+-					if h2c {
+-						dnsCtx = session.ContextWithMitmAlpn11(dnsCtx, false) // for insurance
+-						dnsCtx = session.ContextWithMitmServerName(dnsCtx, url.Hostname())
+-					}
+-					link, err := dispatcher.Dispatch(dnsCtx, dest)
+-					select {
+-					case <-ctx.Done():
+-						return nil, ctx.Err()
+-					default:
+-					}
++	s.newClient = func() *http.Client {
++		return &http.Client{
++			Transport: &http2.Transport{
++				Browser:         http2.Chromium,
++				IdleConnTimeout: net.ConnIdleTimeout,
++				ReadIdleTimeout: net.ChromeH2KeepAlivePeriod,
++				DialTLSContext: func(ctx context.Context, network, addr string, cfg *gotls.Config) (net.Conn, error) {
++					dest, err := net.ParseDestination(network + ":" + addr)
+ 					if err != nil {
+ 						return nil, err
+ 					}
+-					cc := common.ChainedClosable{}
+-					if cw, ok := link.Writer.(common.Closable); ok {
+-						cc = append(cc, cw)
++					var conn net.Conn
++					if dispatcher != nil {
++						dnsCtx := toDnsContext(ctx, s.dohURL)
++						if h2c {
++							dnsCtx = session.ContextWithMitmAlpn11(dnsCtx, false) // for insurance
++							dnsCtx = session.ContextWithMitmServerName(dnsCtx, url.Hostname())
++						}
++						link, err := dispatcher.Dispatch(dnsCtx, dest)
++						select {
++						case <-ctx.Done():
++							return nil, ctx.Err()
++						default:
++						}
++						if err != nil {
++							return nil, err
++						}
++						cc := common.ChainedClosable{}
++						if cw, ok := link.Writer.(common.Closable); ok {
++							cc = append(cc, cw)
++						}
++						if cr, ok := link.Reader.(common.Closable); ok {
++							cc = append(cc, cr)
++						}
++						conn = cnc.NewConnection(
++							cnc.ConnectionInputMulti(link.Writer),
++							cnc.ConnectionOutputMulti(link.Reader),
++							cnc.ConnectionOnClose(cc),
++						)
++					} else {
++						log.Record(&log.AccessMessage{
++							From:   "DNS",
++							To:     s.dohURL,
++							Status: log.AccessAccepted,
++							Detour: "local",
++						})
++						conn, err = internet.DialSystem(ctx, dest, nil)
++						if err != nil {
++							return nil, err
++						}
+ 					}
+-					if cr, ok := link.Reader.(common.Closable); ok {
+-						cc = append(cc, cr)
++					if !h2c {
++						return tls.ChromeClient(ctx, conn, &gotls.Config{ServerName: url.Hostname()})
+ 					}
+-					conn = cnc.NewConnection(
+-						cnc.ConnectionInputMulti(link.Writer),
+-						cnc.ConnectionOutputMulti(link.Reader),
+-						cnc.ConnectionOnClose(cc),
+-					)
+-				} else {
+-					log.Record(&log.AccessMessage{
+-						From:   "DNS",
+-						To:     s.dohURL,
+-						Status: log.AccessAccepted,
+-						Detour: "local",
+-					})
+-					conn, err = internet.DialSystem(ctx, dest, nil)
+-					if err != nil {
+-						return nil, err
+-					}
+-				}
+-				if !h2c {
+-					return tls.ChromeClient(ctx, conn, &gotls.Config{ServerName: url.Hostname()})
+-				}
+-				return conn, nil
++					return conn, nil
++				},
+ 			},
+-		},
++		}
+ 	}
++	s.client.Store(s.freshClient())
+ 	return s
+ }
+ 
+@@ -227,9 +270,90 @@ func (s *DoHNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- er
+ 	}
+ }
+ 
++// dohHTTPSContext asks over the connection in use. All queries share it, so once
++// it silently dies, like when the proxy server under it is gone, every name
++// would stay unresolved until HTTP/2 notices, which takes a minute. So a query
++// left unanswered there goes over a new connection as well.
+ func (s *DoHNameServer) dohHTTPSContext(ctx context.Context, b []byte) ([]byte, error) {
+-	body := bytes.NewBuffer(b)
+-	req, err := http.NewRequest("POST", s.dohURL, body)
++	type answer struct {
++		resp []byte
++		err  error
++	}
++	answers := make(chan answer, 2)
++	ask := func(client *dohClient) {
++		resp, err := s.exchange(ctx, client, b)
++		answers <- answer{resp, err}
++	}
++
++	client := s.client.Load()
++	go ask(client)
++	waiting := 1
++	patience := dohConnect
++	if client.answered.Load() {
++		patience = time.Duration(client.stall.Load())
++	}
++	timer := time.NewTimer(patience)
++	defer timer.Stop()
++	stall := timer.C
++	for {
++		select {
++		case <-stall:
++		case a := <-answers:
++			waiting--
++			var status dohStatusError
++			broken := a.err != nil && !go_errors.As(a.err, &status) && ctx.Err() == nil
++			if !broken || stall == nil {
++				if a.err == nil || waiting == 0 {
++					return a.resp, a.err
++				}
++				continue
++			}
++		}
++		stall = nil
++		waiting++
++		go ask(s.replace(client))
++	}
++}
++
++// replace makes the next queries use a new connection instead of the one of old.
++// One that is still being opened stays: a new one would not be faster.
++func (s *DoHNameServer) replace(old *dohClient) *dohClient {
++	if !old.answered.Load() && time.Since(old.born) < dohConnect {
++		return old
++	}
++	fresh := s.freshClient()
++	if !s.client.CompareAndSwap(old, fresh) {
++		return s.client.Load()
++	}
++	errors.LogInfo(context.Background(), s.Name(), " does not answer, using a new connection")
++	s.retire(old)
++	return fresh
++}
++
++// retire closes the connection of a client that is not in use any more.
++func (s *DoHNameServer) retire(client *dohClient) {
++	time.AfterFunc(dohLinger, func() {
++		if s.client.Load() != client {
++			client.CloseIdleConnections()
++		}
++	})
++}
++
++// worked notes that the connection of client has answered. If it was replaced
++// for being slow, and the new one has not answered yet, it is used again, with
++// more patience: otherwise every query on a slow link would open a connection.
++func (s *DoHNameServer) worked(client *dohClient) {
++	client.answered.Store(true)
++	if current := s.client.Load(); current != client && !current.answered.Load() {
++		if s.client.CompareAndSwap(current, client) {
++			client.stall.Store(min(client.stall.Load()*2, int64(dohSlow)))
++			s.retire(current)
++		}
++	}
++}
++
++func (s *DoHNameServer) exchange(ctx context.Context, client *dohClient, b []byte) ([]byte, error) {
++	req, err := http.NewRequest("POST", s.dohURL, bytes.NewReader(b))
+ 	if err != nil {
+ 		return nil, err
+ 	}
+@@ -239,20 +363,26 @@ func (s *DoHNameServer) dohHTTPSContext(ctx context.Context, b []byte) ([]byte,
+ 	utils.TryDefaultHeadersWith(req.Header, "fetch")
+ 	req.Header.Set("X-Padding", utils.H2Base62Pad(crypto.RandBetween(100, 1000)))
+ 
+-	hc := s.httpClient
+-
+-	resp, err := hc.Do(req.WithContext(ctx))
++	resp, err := client.Do(req.WithContext(ctx))
+ 	if err != nil {
++		// A connection that has never answered is given up along with the query.
++		if go_errors.Is(ctx.Err(), context.DeadlineExceeded) {
++			s.replace(client)
++		}
+ 		return nil, err
+ 	}
+ 
+ 	defer resp.Body.Close()
+ 	if resp.StatusCode != http.StatusOK {
+ 		io.Copy(io.Discard, resp.Body) // flush resp.Body so that the conn is reusable
+-		return nil, fmt.Errorf("DOH server returned code %d", resp.StatusCode)
++		return nil, dohStatusError(resp.StatusCode)
+ 	}
+ 
+-	return io.ReadAll(resp.Body)
++	body, err := io.ReadAll(resp.Body)
++	if err == nil {
++		s.worked(client)
++	}
++	return body, err
+ }
+ 
+ // QueryIP implements Server.

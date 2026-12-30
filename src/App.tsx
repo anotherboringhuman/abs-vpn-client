@@ -10,6 +10,7 @@ import { KeyScreen, type KeyLink } from './screens/KeyScreen';
 import { KillSwitchScreen } from './screens/KillSwitchScreen';
 import { ServersScreen } from './screens/ServersScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
+import { SitesScreen } from './screens/SitesScreen';
 import { DevPanel } from './shell/DevPanel';
 import { DesktopShell, PhoneShell, tabsFor } from './shell/Shell';
 import { serversOnHome } from './state/appearance';
@@ -66,7 +67,7 @@ function Screens({ dev }: { dev: MockControls | null }): ReactElement {
     [client, go],
   );
 
-  // Клавиатура на ПК: Ctrl+1…4 — разделы по порядку, Ctrl+Shift+D — панель разработчика.
+  // Клавиатура на ПК: Ctrl+1…5 — разделы по порядку, Ctrl+Shift+D — панель разработчика.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!e.ctrlKey || e.altKey || e.metaKey) return;
@@ -107,6 +108,8 @@ function Screens({ dev }: { dev: MockControls | null }): ReactElement {
     content = <KeyScreen key={link?.id ?? 0} replace link={link} onLinkDone={clearLink} />;
   } else if (router.screen === 'apps' && layout.platform === 'android') {
     content = <AppsScreen />;
+  } else if (router.screen === 'sites' && layout.platform === 'android') {
+    content = <SitesScreen />;
   } else if (router.screen === 'killSwitch') {
     content = <KillSwitchScreen />;
   } else if (router.screen === 'about') {
@@ -122,6 +125,8 @@ function Screens({ dev }: { dev: MockControls | null }): ReactElement {
         <ServersScreen />
       ) : router.screen === 'apps' ? (
         <AppsScreen />
+      ) : router.screen === 'sites' ? (
+        <SitesScreen />
       ) : router.screen === 'settings' ? (
         <SettingsScreen onDevPanel={openDev} />
       ) : (

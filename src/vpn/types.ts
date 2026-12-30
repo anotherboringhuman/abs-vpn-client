@@ -68,20 +68,31 @@ export interface Subscription {
 }
 
 /** except — «Все, кроме выбранных», only — «Только выбранные». */
-export type AppsMode = 'except' | 'only';
+export type ChoiceMode = 'except' | 'only';
 
-/** Какие приложения идут через VPN (`Apps` в crates/abs-core/src/apps.rs). У каждого режима свой список. */
-export interface Apps {
-  mode: AppsMode;
-  /** Имена пакетов Android. */
+/**
+ * Что идёт через VPN: `Apps` в crates/abs-core/src/apps.rs и `Sites` в sites.rs. У каждого режима
+ * свой список, а локации общие.
+ */
+export interface Choice {
+  mode: ChoiceMode;
   except: string[];
   only: string[];
+  /** Своя локация: id сервера, «Лучшая локация» — id её элемента. */
+  places: Record<string, string>;
 }
 
-/** Сколько приложений выбрано: в настройках или на самом деле, на работающем VPN. */
-export interface AppsSplit {
-  mode: AppsMode;
+/** Имена пакетов Android или программы Windows. */
+export type Apps = Choice;
+/** Сервисы из config/services.json и свои домены. */
+export type Sites = Choice;
+
+/** Сколько приложений или сайтов выбрано: в настройках или на самом деле, на работающем VPN. */
+export interface ChoiceSplit {
+  mode: ChoiceMode;
   count: number;
+  /** Сколько из них идёт через свою локацию. */
+  placed: number;
 }
 
 export interface InstalledApp {
@@ -124,6 +135,7 @@ export interface Settings {
   hiddenServers: string[];
   language: LanguageSetting;
   apps: Apps;
+  sites: Sites;
 }
 
 /** Новая версия: available → downloading → installing (окно системы). */
@@ -157,7 +169,9 @@ export interface Snapshot {
     /** Интернет закрыт (`blocked`), а VPN выключен: почему он не включился. */
     reason?: VpnErrorCode | null;
     /** Какие приложения сейчас идут мимо VPN или только через него; null — через VPN идут все. */
-    apps?: AppsSplit | null;
+    apps?: ChoiceSplit | null;
+    /** То же о сайтах. */
+    sites?: ChoiceSplit | null;
   };
   /** Android: включено «Блокировать соединения без VPN» (по последнему ответу системы). */
   lockdown: boolean;
@@ -211,6 +225,8 @@ export interface VpnClient {
   appIcons(ids: string[]): Promise<Record<string, string>>;
   /** Windows: выбрать файл приложения, которого нет в списке. */
   pickApp(): Promise<PickedApp>;
+  /** Домен из того, что ввёл человек, хоть из ссылки целиком; null — это не адрес сайта. */
+  siteDomain(input: string): Promise<string | null>;
 
   updateSettings(patch: Partial<Settings>): void;
 }

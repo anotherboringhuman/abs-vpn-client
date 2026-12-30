@@ -18,11 +18,13 @@ If you modify this Program, or any covered work, by linking or combining it with
 
 | Что | Лицензия | Как используется |
 | --- | --- | --- |
-| [Xray-core](https://github.com/XTLS/Xray-core) | MPL-2.0 | Файлы без изменений, собран с изменённой uTLS. На Windows — отдельная программа |
-| [libXray](https://github.com/XTLS/libXray) | MIT | Файлы без изменений, собран с изменённой uTLS. Ядро для Android |
+| [Xray-core](https://github.com/XTLS/Xray-core) | MPL-2.0 | Изменён один файл: `core/patches/xray-doh-stall.patch`. Собран с изменённой uTLS. На Windows — отдельная программа |
+| [libXray](https://github.com/XTLS/libXray) | MIT | Файлы без изменений, собран с изменёнными Xray-core и uTLS. Ядро для Android |
 | [uTLS](https://github.com/refraction-networking/utls) | BSD-3-Clause | Библиотека внутри ядра, изменена: `core/patches/utls-firefox-158.patch` |
 | [Wintun](https://www.wintun.net) | Prebuilt Binaries License | Без изменений, драйвер загружает Xray. Исходный код открыт под GPL-2.0, готовый файл с подписью — под своей лицензией |
 | [RoscomVPN geosite](https://github.com/anotherboringhuman/roscomvpn-geosite), [geoip](https://github.com/hydraponique/roscomvpn-geoip) | MIT | Списки сайтов и адресов |
+| [domain-list-community](https://github.com/v2fly/domain-list-community) | MIT | Домены сервисов на экране «Сайты», `crates/abs-core/data/services.txt` |
+| [Simple Icons](https://github.com/simple-icons/simple-icons) | CC0-1.0 | Значки сервисов, `assets/services`, кроме нарисованных нами (`"icon": "own"` в `config/services.json`). Сами знаки принадлежат владельцам сервисов |
 | [flag-icons](https://github.com/lipis/flag-icons) | MIT | Флаги, `assets/flags` |
 | [Onest](https://fonts.google.com/specimen/Onest), [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) | OFL-1.1 | Шрифты |
 

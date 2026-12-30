@@ -294,12 +294,14 @@ fn game_folders() -> BTreeSet<String> {
 /// на отключённом диске) — отдаём пустой список, и через VPN идут все: иначе мимо него пошло бы
 /// всё, а человек видел бы «Защищено».
 pub fn request(choice: &Choice) -> Choice {
+    let without_apps = || Choice {
+        mode: choice.mode,
+        sites: choice.sites.clone(),
+        ..Choice::default()
+    };
     // Ничего не отмечено — искать нечего, а подключение этого ждёт.
     if choice.apps.is_empty() {
-        return Choice {
-            mode: choice.mode,
-            ..Choice::default()
-        };
+        return without_apps();
     }
     let store = |choice: &Choice| {
         let menu = shell(|| Ok(rows(menu()?)));
@@ -312,14 +314,21 @@ pub fn request(choice: &Choice) -> Choice {
         || choice.apps.iter().any(|id| present(id))
         || choice.apps.iter().any(|id| !id.contains('\\')) && store(choice);
     if !alive {
-        return Choice {
-            mode: choice.mode,
-            ..Choice::default()
-        };
+        return without_apps();
     }
     let apps: BTreeSet<String> = choice.apps.iter().map(|id| real_id(id)).collect();
+    let places = choice.places.iter();
+    let mut places: BTreeMap<String, String> = places
+        .map(|(id, server)| (real_id(id), server.clone()))
+        .collect();
     let (data, games) = (Data::read(), game_folders());
-    let mut helpers: BTreeSet<String> = apps.iter().flat_map(|id| data.helpers(id)).collect();
+    let mut helpers = BTreeSet::new();
+    for id in &apps {
+        for helper in data.helpers(id) {
+            follow(&mut places, &apps, &helper, id);
+            helpers.insert(helper);
+        }
+    }
     let shelves = apps.iter().flat_map(|id| {
         let shelves = apart(id, &games).into_iter();
         shelves.flat_map(move |shelf| aliases(&shelf, id))
@@ -329,7 +338,10 @@ pub fn request(choice: &Choice) -> Choice {
     for folder in folders.iter().filter(|folder| folder.ends_with('\\')) {
         let bases = folders.iter().filter(|base| base.ends_with('\\'));
         for base in bases.filter(|base| folder.starts_with(base.as_str())) {
-            helpers.extend(aliases(folder, base));
+            for alias in aliases(folder, base) {
+                follow(&mut places, &apps, &alias, folder);
+                helpers.insert(alias);
+            }
         }
     }
     // Помощник, которого выбрали отдельно, уже в списке.
@@ -339,6 +351,23 @@ pub fn request(choice: &Choice) -> Choice {
         helpers,
         apart: shelves,
         apps,
+        places,
+        sites: choice.sites.clone(),
+    }
+}
+
+/// Помощник идёт через ту же локацию, что и сама программа. Отмеченный отдельной строкой — нет:
+/// у него своя дорога, и человек видит её на экране.
+fn follow(
+    places: &mut BTreeMap<String, String>,
+    apps: &BTreeSet<String>,
+    helper: &str,
+    program: &str,
+) {
+    if !apps.contains(helper)
+        && let Some(server) = places.get(program).cloned()
+    {
+        places.entry(helper.to_string()).or_insert(server);
     }
 }
 
@@ -867,6 +896,21 @@ fn straighten(data: &mut [u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_helper_chosen_by_itself_keeps_its_own_road() {
+        let (app, helper) = (r"D:\App\", r"C:\Data\");
+        let mut places = BTreeMap::from([(app.to_string(), "pl".to_string())]);
+        follow(
+            &mut places,
+            &[app, helper].map(String::from).into(),
+            helper,
+            app,
+        );
+        assert_eq!(places.get(helper), None);
+        follow(&mut places, &[app.to_string()].into(), helper, app);
+        assert_eq!(places.get(helper).map(String::as_str), Some("pl"));
+    }
 
     fn one(id: &str, name: &str, main: bool) -> Found {
         Found {

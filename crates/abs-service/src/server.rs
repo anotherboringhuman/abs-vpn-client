@@ -25,7 +25,7 @@ use crate::net::{Road, Sites};
 use crate::pipe::Listener;
 use crate::spare::Door;
 use crate::system::{packages, plain_path, tool};
-use crate::tunnel::{Engine, Gate, Platform, Probe, Timing, Uplink};
+use crate::tunnel::{Engine, Gate, Platform, Probe, Remnant, Timing, Uplink};
 use crate::{block, log, net, probing, routing, updates};
 
 /// Столько соединений обслуживаем одновременно: приложению хватает двух.
@@ -65,6 +65,8 @@ pub struct Windows {
 struct Probes {
     /// Чем кончились неудачные и сколько их.
     missed: BTreeMap<String, u32>,
+    /// Чем кончился последний неудачный.
+    last: String,
     passed: Option<net::Passed>,
 }
 
@@ -160,6 +162,18 @@ impl Platform for Windows {
         net::uplink(TUN_NAME)
     }
 
+    fn rival(&self) -> String {
+        net::rival().map_or_else(String::new, |who| format!(": {who}"))
+    }
+
+    fn remnant(&self) -> Remnant {
+        net::remnant(TUN_NAME, core::is_left())
+    }
+
+    fn rename(&self) {
+        net::rename();
+    }
+
     fn online(&self) -> bool {
         net::online(TUN_NAME)
     }
@@ -241,11 +255,16 @@ impl Platform for Windows {
         self.switched.store(switched, Ordering::SeqCst);
         net::forget_tun();
         *self.probes.lock().unwrap_or_else(PoisonError::into_inner) = Probes::default();
-        core::spawn(&self.chosen(), config)
+        match named(config, &net::take_name(TUN_NAME)) {
+            Some(config) => core::spawn(&self.chosen(), &config),
+            None => core::spawn(&self.chosen(), config),
+        }
     }
 
     fn probe(&self) -> Probe {
         let Some(road) = self.road() else {
+            let mut probes = self.probes.lock().unwrap_or_else(PoisonError::into_inner);
+            probes.last = "адаптера VPN нет".into();
             return Probe::NotYet;
         };
         let known = *self.known.lock().unwrap_or_else(PoisonError::into_inner);
@@ -261,6 +280,7 @@ impl Platform for Windows {
                 Probe::Ok
             }
             Err(why) => {
+                probes.last.clone_from(&why);
                 *probes.missed.entry(why).or_default() += 1;
                 Probe::NotYet
             }
@@ -284,6 +304,11 @@ impl Platform for Windows {
     fn probes(&self) -> String {
         let probes = self.probes.lock().unwrap_or_else(PoisonError::into_inner);
         probes.to_string()
+    }
+
+    fn missed(&self) -> String {
+        let probes = self.probes.lock().unwrap_or_else(PoisonError::into_inner);
+        probes.last.clone()
     }
 
     fn cleanup(&self) {
@@ -348,6 +373,24 @@ impl Platform for Windows {
     fn log(&self, message: &str) {
         log::write(message);
     }
+}
+
+/// Конфиг, в котором адаптер назван иначе. `None` — имя обычное, менять нечего.
+fn named(config: &Secret<String>, name: &str) -> Option<Secret<String>> {
+    if name == TUN_NAME {
+        return None;
+    }
+    let mut value: serde_json::Value = serde_json::from_str(config.expose()).ok()?;
+    for inbound in value.get_mut("inbounds")?.as_array_mut()? {
+        if inbound.get("protocol").and_then(|p| p.as_str()) != Some("tun") {
+            continue;
+        }
+        let settings = inbound.get_mut("settings")?.as_object_mut()?;
+        for key in ["name", "desc"] {
+            settings.insert(key.into(), name.into());
+        }
+    }
+    Some(Secret::new(value.to_string()))
 }
 
 trait NoWindow {
@@ -475,6 +518,10 @@ fn serve_client(mut pipe: File, engine: &Engine<Windows>) {
             }
             Response::Ok
         }
+        Ok(Request::RenameAdapter {}) if !RELEASE => {
+            net::rename();
+            Response::Ok
+        }
         Ok(request) => engine.handle(request),
     };
     if send(&mut pipe, &response) {
@@ -536,6 +583,20 @@ pub fn engine(paths: Paths) -> Result<Engine<Windows>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_adapter_gets_another_name() {
+        let tun = abs_core::prepare::tun_inbound(abs_core::prepare::Platform::Windows);
+        let other = serde_json::json!({ "protocol": "socks", "settings": { "name": "x" } });
+        let config = serde_json::json!({ "inbounds": [tun, other], "outbounds": [{ "tag": "a" }] });
+        let text = Secret::new(config.to_string());
+        assert!(named(&text, TUN_NAME).is_none());
+        let renamed = named(&text, "ABS VPN 2").map(|c| c.expose().clone());
+        let mut wanted = config;
+        wanted["inbounds"][0]["settings"]["name"] = "ABS VPN 2".into();
+        wanted["inbounds"][0]["settings"]["desc"] = "ABS VPN 2".into();
+        assert_eq!(renamed, Some(wanted.to_string()));
+    }
 
     #[test]
     fn probes_are_told_without_addresses() {

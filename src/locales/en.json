@@ -9,6 +9,7 @@
     "home": "Home",
     "servers": "Servers",
     "apps": "Apps",
+    "sites": "Sites",
     "settings": "Settings",
     "updateDot": "new version available"
   },
@@ -44,7 +45,7 @@
     "error": {
       "offline": { "title": "No internet", "text": "Check your connection and try again", "textWaiting": "The VPN will turn on by itself when the network is back" },
       "portal": { "title": "This network needs you to sign in", "text": "Open the sign-in page. After that the VPN turns on by itself", "textAndroid": "Sign in to the network in Wi-Fi settings. After that the VPN turns on by itself" },
-      "serverDown": { "title": "Server is not responding", "text": "Choose another location" },
+      "serverDown": { "title": "Server is not responding", "text": "Choose another location", "textWaiting": "VPN will be back as soon as the server responds. You can also choose another location" },
       "expired": { "title": "Subscription has expired", "text": "Renew it in the bot" },
       "traffic": { "title": "Out of data", "text": "It resets on {date}, or renew in the bot", "textNoDate": "Renew your subscription in the bot" },
       "devices": { "title": "Too many devices", "text": "Remove a device you don't use in the bot" },
@@ -243,7 +244,7 @@
     "mode": {
       "title": "What uses the VPN",
       "except": "All except selected",
-      "exceptText": "Selected apps work without the VPN",
+      "exceptText": "Selected apps work without the VPN or through their own location",
       "only": "Only selected",
       "onlyText": "All other apps work without the VPN",
       "rules": "Some sites open directly even in apps that use the VPN: that’s how your subscription is set up.",
@@ -265,7 +266,8 @@
       "title": "All apps use the VPN right now",
       "text": "Your choice couldn’t be applied. Disconnect the VPN and connect again. If that doesn’t help, contact support"
     },
-    "mark": { "except": "no VPN", "only": "VPN" },
+    "mark": { "except": "No VPN", "only": "Via VPN" },
+    "place": "How this app connects",
     "count": {
       "all": "All apps use the VPN",
       "except": {
@@ -274,6 +276,7 @@
         "many": "{n} apps without the VPN",
         "other": "{n} apps without the VPN"
       },
+      "placed": { "one": "{n} app through its own location", "few": "{n} apps through their own location", "many": "{n} apps through their own location", "other": "{n} apps through their own location" },
       "only": {
         "one": "Only {n} app uses the VPN",
         "few": "Only {n} apps use the VPN",
@@ -329,10 +332,64 @@
     "blockedText": "The VPN isn't working, so the internet is closed. You can turn off blocking in the menu of the icon next to the clock",
     "portalText": "Open ABS VPN and choose “Sign in”"
   },
+  "sites": {
+    "title": "Sites",
+    "search": "Search for a service or site",
+    "chosen": "Selected",
+    "own": "Your sites",
+    "apart": "Separately: {names}",
+    "place": "How to open it",
+    "mode": {
+      "title": "What opens through the VPN",
+      "exceptText": "Selected sites open without the VPN or through their own location",
+      "onlyText": "Other sites open without the VPN",
+      "empty": "Nothing is selected yet, so all sites open through the VPN.",
+      "apps": "It applies to apps that use the VPN.",
+      "applyOn": "Your new selection takes effect when you close this screen. The VPN will briefly reconnect."
+    },
+    "add": {
+      "action": "Add a site",
+      "title": "Add a site",
+      "label": "Site address",
+      "hint": "You can paste a full link. Addresses within the site, such as mail.example.com, are added too",
+      "error": "This doesn’t look like a site address. Enter it like this: example.com",
+      "submit": "Add",
+      "missing": "Select “Add a site” and enter its address."
+    },
+    "ignored": {
+      "title": "Your site selection isn’t working right now"
+    },
+    "count": {
+      "all": "All sites through the VPN",
+      "except": { "one": "{n} site without the VPN", "few": "{n} sites without the VPN", "many": "{n} sites without the VPN", "other": "{n} sites without the VPN" },
+      "placed": { "one": "{n} site through its own location", "few": "{n} sites through their own location", "many": "{n} sites through their own location", "other": "{n} sites through their own location" },
+      "only": { "one": "Only {n} site through the VPN", "few": "Only {n} sites through the VPN", "many": "Only {n} sites through the VPN", "other": "Only {n} sites through the VPN" }
+    }
+  },
+  "place": {
+    "close": "Close",
+    "change": "{name}: {place}. Change",
+    "direct": "Directly, sites will see your usual address",
+    "main": "Through the server selected on the home screen",
+    "lost": "Location is gone",
+    "over": "{n} locations at most",
+    "idle": {
+      "title": "Your own locations aren’t active right now",
+      "text": "For now, all of this goes through the server on the home screen. Turn the VPN off and on again."
+    },
+    "limit": {
+      "title": "{n} different locations selected, that’s the maximum",
+      "text": "Choose one of them or free one up"
+    }
+  },
   "android": {
     "channel": "VPN status",
     "except": "Selected apps work without the VPN",
     "only": "Only selected apps use the VPN",
+    "sites": {
+      "except": "Selected sites open without the VPN",
+      "only": "Only selected sites open through the VPN"
+    },
     "failed": "Couldn't connect"
   },
   "dev": {
@@ -361,6 +418,7 @@
     "updateNo": "No",
     "drop": "Drop VPN (Kill Switch)",
     "dropOffline": "Network is gone",
+    "dropServer": "Server went silent",
     "dropPortal": "Network needs sign-in",
     "dropDead": "Closed and not connected",
     "recheck": "Check servers again",

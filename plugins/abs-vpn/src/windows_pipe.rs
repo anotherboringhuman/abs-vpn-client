@@ -8,12 +8,13 @@ use std::time::Duration;
 
 use abs_core::ipc::{NAMES, PIPE_CLIENT_ACCESS, Request, Response};
 use abs_core::state::Status;
-use windows_sys::Win32::Foundation::ERROR_PIPE_BUSY;
+use windows_sys::Win32::Foundation::{ERROR_PIPE_BUSY, ERROR_SERVICE_ALREADY_RUNNING};
 use windows_sys::Win32::Storage::FileSystem::SECURITY_IDENTIFICATION;
 use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
 use windows_sys::Win32::System::Services::{
     CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatusEx, SC_MANAGER_CONNECT,
-    SC_STATUS_PROCESS_INFO, SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_STATUS_PROCESS,
+    SC_STATUS_PROCESS_INFO, SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_START,
+    SERVICE_STATUS_PROCESS, SERVICE_STOPPED, StartServiceW,
 };
 
 use crate::{Error, Result};
@@ -32,6 +33,44 @@ fn service_pid() -> Option<u32> {
 /// Работает ли драйвер с таким именем: Windows ведёт их вместе со службами.
 pub fn driver_works(name: &str) -> bool {
     service_status(name).is_some_and(|status| status.dwCurrentState == SERVICE_RUNNING)
+}
+
+/// Запускает нашу службу, если она остановлена: право на это даёт установщик (`service.rs`,
+/// `allow_start`). Остановить её без прав администратора нельзя.
+pub fn start_service() -> Result<bool> {
+    let stopped = service_status(NAMES.service)
+        .ok_or_else(|| Error::Service("служба не установлена".into()))?
+        .dwCurrentState
+        == SERVICE_STOPPED;
+    if !stopped {
+        return Ok(false);
+    }
+    // SAFETY: строки заканчиваются нулём, хэндлы закрываются здесь же. Код ошибки читаем в том же
+    // потоке сразу после вызова.
+    let result = unsafe {
+        let manager = OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_CONNECT);
+        if manager.is_null() {
+            return Err(Error::Service(std::io::Error::last_os_error().to_string()));
+        }
+        let service = OpenServiceW(manager, wide(NAMES.service).as_ptr(), SERVICE_START);
+        let result = if !service.is_null() && StartServiceW(service, 0, std::ptr::null()) != 0 {
+            Ok(true)
+        } else {
+            Err(std::io::Error::last_os_error())
+        };
+        if !service.is_null() {
+            CloseServiceHandle(service);
+        }
+        CloseServiceHandle(manager);
+        result
+    };
+    match result {
+        // Windows успела раньше нас.
+        Err(e) if e.raw_os_error() == i32::try_from(ERROR_SERVICE_ALREADY_RUNNING).ok() => {
+            Ok(false)
+        }
+        result => result.map_err(|e| Error::Service(e.to_string())),
+    }
 }
 
 /// Что Windows знает о службе или драйвере. `None` — такой нет.

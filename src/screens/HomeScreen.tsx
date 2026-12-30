@@ -14,7 +14,7 @@ import { cx } from '../components/cx';
 import { useI18n, type MessageKey } from '../i18n';
 import { openUrl } from '../platform';
 import { serversOnHome } from '../state/appearance';
-import { appsText, chosenApps } from '../state/apps';
+import { chosen, pastVpn, splitText } from '../state/choice';
 import { daysLeft, formatAgo, formatDate, formatTimer } from '../state/format';
 import { selectedServer, useLayout, useNow, useServerView } from '../state/hooks';
 import { useRouter } from '../state/router';
@@ -55,14 +55,14 @@ function ErrorNotice({ code, snap }: { code: VpnErrorCode; snap: Snapshot }): Re
   const android = layout.platform === 'android';
   const connecting = snap.connection.state === 'connecting';
   // VPN не отвечает, но приложения, которые идут мимо него, работают: закрыт не весь интернет.
-  const partly = code === 'blocked' && connecting && !!snap.connection.apps;
+  const partly = code === 'blocked' && connecting && pastVpn(snap.connection.apps);
   // На телефоне те же беды чинятся в других местах, а при подключении приложение ждёт сеть само:
   // там свои тексты.
   const text =
     (code === 'service' || code === 'portal' || code === 'blocked' || code === 'otherVpn') && android
       ? t(`home.error.${code}.textAndroid`)
-      : code === 'offline' && connecting
-        ? t('home.error.offline.textWaiting')
+      : (code === 'offline' || code === 'serverDown') && connecting
+        ? t(`home.error.${code}.textWaiting`)
         : code === 'traffic' && !refill
           ? t('home.error.traffic.textNoDate')
           : partly
@@ -155,7 +155,7 @@ export function HomeScreen({ connectRef }: { connectRef: Ref<HTMLButtonElement> 
   const i18n = useI18n();
   const { t } = i18n;
   const view = useServerView();
-  const { state, since, apps } = snap.connection;
+  const { state, since, apps, sites } = snap.connection;
   const now = useNow(1000);
 
   const selected = selectedServer(snap);
@@ -166,12 +166,14 @@ export function HomeScreen({ connectRef }: { connectRef: Ref<HTMLButtonElement> 
   // Рядом со списком строка «Сервер» повторяла бы его. Нужна, только если выбранный в нём скрыт.
   const showSelected = !withList || !isShown(snap.list, settings.hiddenServers, settings.sortByPing, selected?.best ? null : (selected?.server.id ?? null));
 
+  const notes = [apps?.count ? splitText('apps', apps, i18n) : '', sites?.count ? splitText('sites', sites, i18n) : ''].filter(Boolean);
+  const expected = chosen(settings.apps).length + chosen(settings.sites).length > 0;
   const status = (
     <ConnectionStatus
       state={state}
       {...(state === 'on' && since != null ? { time: formatTimer(now - since) } : {})}
-      // «Подключено» — не про все приложения. Сколько их, говорит сам VPN, а не настройки.
-      {...(state === 'on' && apps ? { note: appsText(apps, i18n) } : chosenApps(snap.settings.apps).length ? { note: null } : {})}
+      // «Подключено» — не про все приложения и сайты. Сколько их, говорит сам VPN, а не настройки.
+      {...(state === 'on' && notes.length ? { note: notes.join(' · ') } : expected ? { note: null } : {})}
     />
   );
   const button = <ConnectButton ref={connectRef} state={state} onClick={() => {

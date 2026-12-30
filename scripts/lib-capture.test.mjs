@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isLocal, lastWords, normalizeIp, outgoing, parsePcapng, summary } from './lib-capture.mjs';
+import { isLocal, lastWords, normalizeIp, outgoing, parsePcapng, refusals, summary } from './lib-capture.mjs';
 
 const block = (type, body) => {
   const size = 12 + body.length;
@@ -121,7 +121,22 @@ describe('разбор записи трафика', () => {
     const last = lastWords(packets, found, 1000, 2000);
     expect(last.map((p) => Math.round(p.time))).toEqual([2011, 2018]);
     const leaked = found.filter((p) => !last.includes(p));
-    expect(summary(leaked, (p) => p.kind)).toBe('TCP 443 закрытие × 4, TCP 443 данные × 2, TCP 443 новое соединение × 1');
+    expect(summary(leaked, (p) => p.kind)).toBe('TCP 443 отказ × 3, TCP 443 данные × 2, TCP 443 закрытие × 1, TCP 443 новое соединение × 1');
     expect(summary(leaked)).toBe('TCP 443 × 7');
+    expect(leaked.map((p) => p.size)).toEqual([0, 0, 30, 30, 0, 0, 0]);
+  });
+
+  it('отказ Windows — только пустой ответ серверу, который только что написал', () => {
+    const [me, server] = ['192.168.1.5', '203.0.113.7'];
+    const { packets } = parsePcapng(Buffer.concat([section, adapter(101),
+      packet(1000, tcp(server, 443, me, 50000, PSH | ACK, 10)),
+      packet(1001, tcp(me, 50000, server, 443, RST)),
+      // Сервер молчал или писал давно, другому порту; ответ с данными; закрытие вместо отказа.
+      packet(1002, tcp(me, 50001, server, 443, RST)),
+      packet(1003, tcp(me, 50000, server, 443, RST | ACK, 5)),
+      packet(1004, tcp(me, 50000, server, 443, FIN | ACK)),
+      packet(2500, tcp(me, 50000, server, 443, RST)),
+    ]));
+    expect(refusals(packets, outgoing(packets, [me])).map((p) => Math.round(p.time))).toEqual([1001]);
   });
 });

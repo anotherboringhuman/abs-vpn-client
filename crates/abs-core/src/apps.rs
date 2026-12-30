@@ -1,18 +1,23 @@
 //! Какие приложения идут через VPN: выбор человека на экране «Приложения».
 //!
-//! К сайтам это не относится: приложение, которое идёт через VPN, живёт по правилам владельца
-//! из подписки, остальные — так, будто VPN нет.
+//! Приложение, которое идёт через VPN, живёт по правилам владельца и по выбору сайтов (`sites`),
+//! остальные — так, будто VPN нет. Отмеченному приложению можно дать свою локацию (`places`):
+//! оно работает так, будто на главной выбрана она, и выбор сайтов на него не действует.
 //!
 //! У каждого режима свой список. С общим списком смена режима переворачивала бы смысл: банк,
 //! который пустили мимо VPN, стал бы единственным приложением внутри него.
 //!
 //! Как выбор становится правилами ядра на Windows — в `split`. На Android его исполняет система.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
+use crate::Secret;
+use crate::ipc::valid_server_id;
 use crate::prepare::Platform;
+use crate::sites::Picks;
 
 /// Столько приложений в списке не бывает: длиннее — файл испорчен.
 const MAX_APPS: usize = 2_000;
@@ -45,9 +50,11 @@ pub struct Apps {
     pub except: BTreeSet<String>,
     /// Отмеченные в режиме «Только выбранные».
     pub only: BTreeSet<String>,
+    /// Своя локация приложения: id сервера. Общая для обоих режимов.
+    pub places: BTreeMap<String, String>,
 }
 
-/// Выбор для туннеля: режим и список только этого режима.
+/// Выбор для туннеля: режим и список только этого режима, а с ним — выбор сайтов.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Choice {
     pub mode: Mode,
@@ -58,6 +65,17 @@ pub struct Choice {
     /// Windows: папки внутри выбранных, где лежат чужие программы, — игры внутри Steam.
     /// Каждую из них человек отмечает отдельно.
     pub apart: BTreeSet<String>,
+    /// Своя локация приложения или помощника: id сервера. Остальные идут, как велит режим.
+    pub places: BTreeMap<String, String>,
+    pub sites: Picks,
+}
+
+/// Выбор вместе с элементами подписки для его локаций: всё, что нужно туннелю.
+#[derive(Debug, Clone, Default)]
+pub struct Chosen {
+    pub choice: Choice,
+    /// По id сервера, без изменений. Локации, которой в подписке больше нет, нет и здесь.
+    pub servers: BTreeMap<String, Secret<Value>>,
 }
 
 /// Имя пакета Android. Список уходит построчно, поэтому ничего, кроме этих знаков, в нём нет.
@@ -328,6 +346,12 @@ impl Apps {
         Choice {
             mode: self.mode,
             apps: self.chosen().clone(),
+            places: self
+                .places
+                .iter()
+                .filter(|(id, _)| self.chosen().contains(*id))
+                .map(|(id, server)| (id.clone(), server.clone()))
+                .collect(),
             ..Choice::default()
         }
     }
@@ -335,16 +359,22 @@ impl Apps {
     /// Убирает то, что не похоже на приложение этой системы.
     #[must_use]
     pub fn clean(self, platform: Platform) -> Self {
-        let clean = |list: BTreeSet<String>| {
+        let clean = |list: BTreeSet<String>| -> BTreeSet<String> {
             list.into_iter()
                 .filter(|id| valid(platform, id))
                 .take(MAX_APPS)
                 .collect()
         };
+        let (except, only) = (clean(self.except), clean(self.only));
+        let mut places = self.places;
+        places.retain(|id, server| {
+            (except.contains(id) || only.contains(id)) && valid_server_id(server)
+        });
         Self {
             mode: self.mode,
-            except: clean(self.except),
-            only: clean(self.only),
+            except,
+            only,
+            places,
         }
     }
 }
@@ -365,31 +395,78 @@ impl Choice {
             && self.apps.iter().all(|id| valid_program(id))
             && self.helpers.iter().all(folder)
             && self.apart.iter().all(|id| folder(id) && inside(id))
+            && self.places.iter().all(|(id, server)| {
+                (self.apps.contains(id) || self.helpers.contains(id)) && valid_server_id(server)
+            })
     }
 
-    /// Android: правила для туннеля, режим и по приложению на строку. Пустая строка — через VPN
+    /// Ничего не выбрано: ни приложений, ни сайтов.
+    pub fn is_empty(&self) -> bool {
+        self.apps.is_empty() && self.sites.sites.is_empty()
+    }
+
+    /// Нужно ли правилам знать, где в конфиге VPN: для сайтов и для локации «как на главной».
+    pub fn wants_exit(&self) -> bool {
+        !self.sites.sites.is_empty() || !self.places.is_empty()
+    }
+
+    /// Локации, которые понадобятся туннелю: их элементы подписки нужны вместе с главным.
+    pub fn servers(&self) -> BTreeSet<&str> {
+        let places = self.places.values().chain(self.sites.places.values());
+        places.map(String::as_str).collect()
+    }
+
+    /// Android: правила для туннеля, режим и по приложению на строку. Приложение со своей локацией
+    /// идёт через VPN, поэтому в «Все, кроме выбранных» его здесь нет. Пустая строка — через VPN
     /// идут все. Так же отвечает «Только выбранные» без единого приложения: иначе мимо VPN пошло бы
     /// всё, а человек видел бы «Защищено».
     pub fn rules(&self) -> String {
-        if self.apps.is_empty() {
+        let past = |id: &&String| self.mode == Mode::Only || !self.places.contains_key(*id);
+        let mut apps = self.apps.iter().filter(past).peekable();
+        if apps.peek().is_none() {
             return String::new();
         }
         let mode = match self.mode {
             Mode::Except => "except",
             Mode::Only => "only",
         };
-        self.apps
-            .iter()
-            .fold(mode.to_string(), |text, id| format!("{text}\n{id}"))
+        apps.fold(mode.to_string(), |text, id| format!("{text}\n{id}"))
     }
 }
 
-/// Что туннель сделал на самом деле: сколько приложений идёт мимо VPN или только через него.
+/// Что стоит в туннеле на самом деле. `None` — ничего не выбрано или выбор не подействовал.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Done {
+    pub apps: Option<Split>,
+    pub sites: Option<Split>,
+}
+
+/// Сколько приложений или сайтов туннель отличает от остальных.
 /// Удалённые приложения Android и Microsoft Store сюда не попадают.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Split {
     pub mode: Mode,
     pub count: u32,
+    /// Сколько из них идёт через свою локацию.
+    #[serde(default)]
+    pub placed: u32,
+}
+
+impl Split {
+    /// Что-то идёт мимо VPN.
+    pub const fn past(self) -> bool {
+        matches!(self.mode, Mode::Only) || self.count > self.placed
+    }
+}
+
+impl Done {
+    pub const fn is_empty(self) -> bool {
+        self.apps.is_none() && self.sites.is_none()
+    }
+
+    pub fn past(self) -> bool {
+        self.apps.is_some_and(Split::past) || self.sites.is_some_and(Split::past)
+    }
 }
 
 #[cfg(test)]
@@ -416,6 +493,7 @@ mod tests {
             mode: Mode::Except,
             except: set(&["ru.bank", "ru.a_2"]),
             only: set(&["org.messenger"]),
+            ..Apps::default()
         };
         assert_eq!(apps.choice().rules(), "except\nru.a_2\nru.bank");
         apps.mode = Mode::Only;
@@ -428,6 +506,7 @@ mod tests {
             mode: Mode::Except,
             except: set(&["ru.bank", "", "a\nonly", "a b", "../x", &"x".repeat(256)]),
             only: set(&["org.messenger\n"]),
+            ..Apps::default()
         }
         .clean(Platform::Android);
         assert_eq!(apps.except, set(&["ru.bank"]));
@@ -447,10 +526,11 @@ mod tests {
         let split = Split {
             mode: Mode::Except,
             count: 2,
+            placed: 1,
         };
         assert_eq!(
             serde_json::to_string(&split).unwrap_or_default(),
-            r#"{"mode":"except","count":2}"#
+            r#"{"mode":"except","count":2,"placed":1}"#
         );
     }
 
@@ -511,6 +591,7 @@ mod tests {
             apps: set(&[r"D:\Steam\", r"D:\Tools\app.exe", "Bank_8wekyb3d8bbwe"]),
             helpers: set(helpers),
             apart: set(apart),
+            ..Choice::default()
         };
         assert!(
             choice(
@@ -650,7 +731,7 @@ mod tests {
         let apps = || Apps {
             mode: Mode::Except,
             except: set(&["ru.bank", r"D:\Steam\", "Bank_8wekyb3d8bbwe"]),
-            only: BTreeSet::new(),
+            ..Apps::default()
         };
         // Семейство Windows похоже на имя пакета. Вреда нет: такого приложения не найдётся.
         assert_eq!(

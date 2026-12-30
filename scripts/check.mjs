@@ -8,6 +8,8 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const steps = [
   ['Ключи локалей', 'node scripts/check-locales.mjs'],
   ['Лицензии библиотек', 'node scripts/licenses.mjs check'],
+  ['Домены и значки сервисов', 'node scripts/services.mjs check'],
+  ['Правка ядра', 'node scripts/core-check.mjs'],
   ['Линтер TypeScript', 'npx eslint .'],
   ['Типы TypeScript', 'npx tsc -b'],
   ['Тесты TypeScript', 'npx vitest run'],

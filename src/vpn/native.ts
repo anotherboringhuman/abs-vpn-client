@@ -280,6 +280,7 @@ export async function createNativeClient(): Promise<VpnClient & { dev: MockContr
         return 'cancelled';
       }
     },
+    siteDomain: (input) => invoke<string | null>('site_domain', { input }).catch(() => null),
 
     updateSettings(patch) {
       set({ settings: { ...snap.settings, ...patch } });

@@ -7,7 +7,7 @@
 //! ядром и только потом запускает.
 //! Элемент, в котором есть путь к файлу или папке, не запускается (`prepare::file_field`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::Ipv4Addr;
 
 use serde::{Deserialize, Serialize};
@@ -17,6 +17,7 @@ use crate::Secret;
 use crate::apps::Mode;
 use crate::probe::Item;
 use crate::route::Hit;
+use crate::sites::Picks;
 use crate::state::Status;
 
 /// Самая длинная строка в канале. Один конфиг сервера — десятки килобайт.
@@ -99,8 +100,9 @@ pub enum Request {
     SetKillSwitch {
         on: bool,
     },
-    /// Какие программы идут через VPN (`crate::apps`): режим и его список. Пустой список — все.
-    /// При включённом VPN действует сразу: ядро перезапускается, таймер идёт дальше.
+    /// Какие программы (`crate::apps`) и сайты (`crate::sites`) идут через VPN: режим и его список.
+    /// Пустой список — все. При включённом VPN действует сразу: ядро перезапускается, таймер идёт
+    /// дальше.
     SetApps {
         mode: Mode,
         apps: BTreeSet<String>,
@@ -110,6 +112,15 @@ pub enum Request {
         /// Папки внутри выбранных, на которые выбор не действует (`Choice::apart`).
         #[serde(default)]
         apart: BTreeSet<String>,
+        /// Своя локация программы или помощника: id сервера.
+        #[serde(default)]
+        places: BTreeMap<String, String>,
+        /// Сайты: id сервисов и домены, со своим режимом и локациями.
+        #[serde(default)]
+        sites: Picks,
+        /// Элементы подписки для этих локаций, как в `connect`: без изменений.
+        #[serde(default)]
+        servers: BTreeMap<String, Secret<Value>>,
     },
     /// Сеть просит войти на своей странице, и человек согласился: приостановить VPN и снять
     /// блокировку. Ответ — когда страницу уже можно открыть. После входа VPN включится сам.
@@ -126,6 +137,9 @@ pub enum Request {
     MuteDns {
         on: bool,
     },
+    /// Только тестовая сборка, для живой проверки: следующее ядро назовёт адаптер иначе, как если бы
+    /// прежний застрял.
+    RenameAdapter {},
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -139,7 +153,7 @@ pub enum RequestError {
     BadServer,
     /// Конфиг не подготовился: не объект или в нём пути к файлам.
     BadConfig,
-    /// В списке программ есть то, что программой быть не может.
+    /// В списке программ или сайтов есть то, чего там быть не может.
     BadApps,
     /// Проверка серверов уже идёт.
     Busy,
@@ -249,6 +263,10 @@ mod tests {
         assert!(matches!(
             serde_json::from_str::<Request>(r#"{"cmd":"mute_dns","on":true}"#),
             Ok(Request::MuteDns { on: true })
+        ));
+        assert!(matches!(
+            serde_json::from_str::<Request>(r#"{"cmd":"rename_adapter"}"#),
+            Ok(Request::RenameAdapter {})
         ));
         // Конфиг не попадает в отладочный вывод.
         let debug = format!("{:?}", serde_json::from_str::<Request>(line));

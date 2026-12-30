@@ -8,7 +8,7 @@
 use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::io::{BufRead as _, BufReader, Read, Write as _};
-use std::os::windows::io::AsRawHandle as _;
+use std::os::windows::io::{AsHandle as _, AsRawHandle as _, OwnedHandle};
 use std::os::windows::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -19,12 +19,13 @@ use abs_core::Secret;
 use abs_core::geo::GeoBases;
 use abs_geo::{Bases, GEOIP, GEOSITE};
 use sha2::{Digest, Sha256};
+use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
     SetInformationJobObject,
 };
-use windows_sys::Win32::System::Threading::GetCurrentProcess;
+use windows_sys::Win32::System::Threading::{GetCurrentProcess, WaitForSingleObject};
 
 use crate::log;
 use crate::tunnel;
@@ -36,6 +37,12 @@ const OUTPUT_LINES: usize = 12;
 /// То же для сверки маршрутов: там нужен журнал с самого запуска.
 const ROUTE_LINES: usize = 2000;
 const TEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// Файл ядра не открылся: антивирус мог как раз его проверять. Столько раз пробуем ещё.
+const READ_AGAIN: u32 = 5;
+const READ_PAUSE: Duration = Duration::from_millis(300);
+/// Столько ждём, пока завершённое ядро и правда закроется. Дольше не ждём: повиснув в драйвере, оно
+/// не дало бы включить VPN до перезагрузки.
+const STOP_TIME: Duration = Duration::from_secs(5);
 
 /// Версия ядра, с которой собрана служба.
 pub const XRAY_VERSION: &str = env!("ABS_XRAY_VERSION");
@@ -123,6 +130,20 @@ pub const BUILD: &str = concat!(
     env!("ABS_SHA_GEOSITE")
 );
 
+/// Читает файл ядра. Не вышло — пробует ещё, если файл вообще есть.
+fn patiently<T>(mut read: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    let mut left = READ_AGAIN;
+    loop {
+        match read() {
+            Err(e) if left > 0 && e.kind() != std::io::ErrorKind::NotFound => {
+                left -= 1;
+                std::thread::sleep(READ_PAUSE);
+            }
+            result => return result,
+        }
+    }
+}
+
 fn sha256(path: &Path) -> std::io::Result<String> {
     let mut file = std::fs::File::open(path)?;
     let mut hasher = Sha256::new();
@@ -151,7 +172,7 @@ pub fn verify(paths: &Paths) -> Result<(), String> {
         if expected.is_empty() {
             return Err(format!("служба собрана без файла {name}"));
         }
-        match sha256(path) {
+        match patiently(|| sha256(path)) {
             Ok(actual) if actual == expected => {}
             Ok(_) => return Err(format!("файл {name} подменён или повреждён")),
             Err(e) => return Err(format!("файл {name} не читается ({})", e.kind())),
@@ -161,7 +182,9 @@ pub fn verify(paths: &Paths) -> Result<(), String> {
 }
 
 pub fn geo(paths: &Paths) -> Result<GeoBases, String> {
-    let read = |path: &Path| std::fs::read(path).map_err(|e| format!("геобаза: {}", e.kind()));
+    let read = |path: &Path| {
+        patiently(|| std::fs::read(path)).map_err(|e| format!("геобаза: {}", e.kind()))
+    };
     GeoBases::parse(&read(&paths.geoip)?, &read(&paths.geosite)?).map_err(|e| e.to_string())
 }
 
@@ -247,6 +270,21 @@ fn collect(stream: impl Read + Send + 'static, output: &Output, keep: Keep) {
 pub struct Xray {
     child: Child,
     output: Output,
+    /// Не закрылся, и больше его не ждём.
+    left: bool,
+}
+
+/// Ядра, которые не закрылись: их адаптер ещё стоит, хотя VPN уже не работает.
+static LEFT: Mutex<Vec<OwnedHandle>> = Mutex::new(Vec::new());
+
+/// Жив ли ещё процесс ядра, которого мы не дождались.
+pub fn is_left() -> bool {
+    let mut left = LEFT.lock().unwrap_or_else(PoisonError::into_inner);
+    // SAFETY: хэндлы наши, действительны, ожидания нет.
+    left.retain(
+        |process| unsafe { WaitForSingleObject(process.as_raw_handle(), 0) } != WAIT_OBJECT_0,
+    );
+    !left.is_empty()
 }
 
 fn launch(
@@ -281,7 +319,11 @@ fn launch(
     if let Some(stderr) = child.stderr.take() {
         collect(stderr, &output, keep);
     }
-    let mut xray = Xray { child, output };
+    let mut xray = Xray {
+        child,
+        output,
+        left: false,
+    };
     // Закрытый stdin — конец конфига.
     let written = xray
         .child
@@ -297,8 +339,24 @@ fn launch(
 
 impl Xray {
     fn stop(&mut self) {
+        if self.left {
+            return;
+        }
         let _ = self.child.kill();
-        let _ = self.child.wait();
+        let deadline = Instant::now() + STOP_TIME;
+        while matches!(self.child.try_wait(), Ok(None)) {
+            if Instant::now() >= deadline {
+                log::write("ядро не закрывается: дальше его не ждём");
+                self.left = true;
+                if let Ok(process) = self.child.as_handle().try_clone_to_owned() {
+                    LEFT.lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push(process);
+                }
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     /// Номер процесса: для журнала и тестов.

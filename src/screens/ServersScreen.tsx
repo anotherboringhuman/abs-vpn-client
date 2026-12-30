@@ -7,41 +7,16 @@ import { Notice, TextField } from '../components/Controls';
 import { ListGroup, SkeletonRow } from '../components/Lists';
 import { LegendIcon } from '../components/MarkerIcon';
 import { RefreshButton } from '../components/RefreshButton';
-import { ServerRow, type ServerView } from '../components/ServerRow';
+import { moveInList, ServerRow } from '../components/ServerRow';
 import { config } from '../config';
 import { useI18n } from '../i18n';
-import { formatAgo, matchesQuery } from '../state/format';
-import { selectedServer, useLayout, useNow, useServerView } from '../state/hooks';
+import { formatAgo } from '../state/format';
+import { selectedServer, useLayout, useNow, useServerGroups } from '../state/hooks';
 import { useRouter } from '../state/router';
-import { pingsOf, serverGroups, showsBest, type Pings } from '../state/servers';
 import { useClient, useSnapshot } from '../vpn/context';
-import type { Snapshot } from '../vpn/types';
-
-interface Row {
-  id: string | null;
-  view: ServerView;
-}
-
-interface Group {
-  key: string;
-  title: string;
-  rows: Row[];
-}
 
 /** Столько цифры на главной считаются свежими: список там виден всегда, и сам он не обновляется. */
 const STALE = 10 * 60_000;
-
-/**
- * Задержка для сортировки. Повторная проверка порядок не меняет, пока не закончится: иначе строки
- * прыгали бы под курсором. Первая — ставит ответившие серверы наверх сразу.
- */
-function usePings(latency: Snapshot['latency']): Pings {
-  const now = useMemo(() => pingsOf(latency), [latency]);
-  const checking = useMemo(() => Object.values(latency).some((l) => l.state === 'checking'), [latency]);
-  const [settled, setSettled] = useState<Pings>(now);
-  if (!checking && settled !== now) setSettled(now);
-  return useMemo(() => (checking ? { ...now, ...settled } : now), [checking, now, settled]);
-}
 
 /** id строк, которые сейчас видны: их задержку проверяем первой. */
 function rowsOnScreen(list: HTMLElement | null, bestId: string | undefined): string[] {
@@ -62,29 +37,11 @@ function useServerPanel(inHome: boolean): { header: ReactElement; body: ReactEle
   const { go } = useRouter();
   const i18n = useI18n();
   const { t, locale } = i18n;
-  const view = useServerView();
   const now = useNow(30_000);
   const [query, setQuery] = useState('');
   const listRef = useRef<HTMLDivElement>(null);
 
-  const { hiddenServers, sortByPing } = snap.settings;
-  const allPings = usePings(snap.latency);
-  const pings = sortByPing ? allPings : null;
-  const groups = useMemo<Group[]>(() => {
-    const out: Group[] = [];
-    const best = snap.list.best;
-    const bestName = config.bestLocation;
-    const q = query.trim().toLowerCase();
-    if (best && showsBest(snap.list, hiddenServers) && (!q || bestName.ru.toLowerCase().includes(q) || bestName.en.toLowerCase().includes(q))) {
-      out.push({ key: 'auto', title: t('servers.auto'), rows: [{ id: null, view: view(best, snap.latency[best.id], true) }] });
-    }
-    for (const { key, title, servers } of serverGroups(snap.list, hiddenServers, locale, pings)) {
-      const rows = servers.filter((s) => matchesQuery(s, query)).map((s) => ({ id: s.id, view: view(s, snap.latency[s.id]) }));
-      // Пустая секция при поиске скрывается.
-      if (rows.length) out.push({ key, title, rows });
-    }
-    return out;
-  }, [snap.list, snap.latency, query, locale, t, view, hiddenServers, pings]);
+  const groups = useServerGroups(query);
 
   const markers = useMemo(() => {
     const found = new Set(groups.flatMap((g) => g.rows.flatMap((r) => r.view.markers)));
@@ -104,15 +61,8 @@ function useServerPanel(inHome: boolean): { header: ReactElement; body: ReactEle
     [client, go],
   );
 
-  // Стрелки двигают фокус по всему списку, Tab попадает только на выбранную строку.
   const onRowKey = useCallback((e: KeyboardEvent<HTMLButtonElement>) => {
-    const rows = Array.from(listRef.current?.querySelectorAll<HTMLButtonElement>('[role="radio"]') ?? []);
-    const i = rows.indexOf(e.currentTarget);
-    const next =
-      e.key === 'ArrowDown' ? rows[i + 1] : e.key === 'ArrowUp' ? rows[i - 1] : e.key === 'Home' ? rows[0] : e.key === 'End' ? rows[rows.length - 1] : undefined;
-    if (!next) return;
-    e.preventDefault();
-    next.focus();
+    moveInList(e, listRef.current);
   }, []);
 
   // Проверка задержки: при открытии списка, после обновления подписки и по кнопке.

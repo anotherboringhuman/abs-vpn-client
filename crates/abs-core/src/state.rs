@@ -20,7 +20,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::apps::Split;
+use crate::apps::{Done, Split};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -69,6 +69,9 @@ pub struct Status {
     /// или ядро не запущено. На Android выбор исполняет система, и он приходит отдельно.
     #[serde(default)]
     pub split: Option<Split>,
+    /// То же о выборе сайтов.
+    #[serde(default)]
+    pub sites: Option<Split>,
     /// Растёт при каждом изменении.
     pub revision: u64,
 }
@@ -87,8 +90,8 @@ pub enum Event {
     Waiting(Option<TunnelError>),
     /// Интернет закрыт, пока VPN не работает; `false` — открыт.
     Blocked(bool),
-    /// Windows: ядро запущено с этим выбором программ; `None` — остановлено или выбора нет.
-    Split(Option<Split>),
+    /// Windows: ядро запущено с этим выбором программ и сайтов; пусто — остановлено или выбора нет.
+    Split(Done),
     /// Человек нажал «Отключить».
     Disconnect,
 }
@@ -96,6 +99,16 @@ pub enum Event {
 #[derive(Debug, Default)]
 pub struct Machine {
     status: Status,
+}
+
+impl Status {
+    /// Что из выбора человека стоит в туннеле.
+    pub const fn done(&self) -> Done {
+        Done {
+            apps: self.split,
+            sites: self.sites,
+        }
+    }
 }
 
 impl Machine {
@@ -114,6 +127,7 @@ impl Machine {
                 error: None,
                 blocked: false,
                 split: None,
+                sites: None,
                 revision: old.revision,
             },
             (TunnelState::Connecting, Event::Ready { now_ms }) => Status {
@@ -135,6 +149,7 @@ impl Machine {
                 since: None,
                 error: Some(error),
                 split: None,
+                sites: None,
                 ..old.clone()
             },
             (TunnelState::On, Event::CoreLost) => Status {
@@ -158,9 +173,13 @@ impl Machine {
                     ..old.clone()
                 }
             }
-            (state, Event::Split(split)) if old.split != split && state != TunnelState::Off => {
+            (state, Event::Split(done))
+                if (old.split, old.sites) != (done.apps, done.sites)
+                    && state != TunnelState::Off =>
+            {
                 Status {
-                    split,
+                    split: done.apps,
+                    sites: done.sites,
                     ..old.clone()
                 }
             }
@@ -173,6 +192,7 @@ impl Machine {
                 error: None,
                 blocked: false,
                 split: None,
+                sites: None,
                 ..old.clone()
             },
             // Опоздавшие события: запрос прошёл после «Отключить», ядро упало во время подключения.
@@ -311,28 +331,39 @@ mod tests {
     /// Выбор программ виден, только пока ядро с ним запущено.
     #[test]
     fn split_is_shown_while_the_core_runs() {
-        let split = Some(Split {
-            mode: crate::apps::Mode::Only,
-            count: 2,
-        });
+        let split = |count| {
+            Some(Split {
+                mode: crate::apps::Mode::Only,
+                count,
+                placed: 0,
+            })
+        };
+        let done = Done {
+            apps: split(2),
+            sites: split(3),
+        };
+        let seen = |m: &Machine| Done {
+            apps: m.status().split,
+            sites: m.status().sites,
+        };
         let mut m = Machine::default();
-        assert!(!m.apply(Event::Split(split)), "VPN выключен");
+        assert!(!m.apply(Event::Split(done)), "VPN выключен");
         m.apply(connect("best"));
-        assert!(m.apply(Event::Split(split)));
-        assert!(!m.apply(Event::Split(split)));
+        assert!(m.apply(Event::Split(done)));
+        assert!(!m.apply(Event::Split(done)));
         m.apply(Event::Ready { now_ms: 1000 });
-        assert_eq!(m.status().split, split);
+        assert_eq!(seen(&m), done);
         // Сервер пропал, но ядро работает: программы без VPN идут мимо него, как шли.
         m.apply(Event::CoreLost);
-        assert_eq!(m.status().split, split);
-        assert!(m.apply(Event::Split(None)));
-        m.apply(Event::Split(split));
+        assert_eq!(seen(&m), done);
+        assert!(m.apply(Event::Split(Done::default())));
+        m.apply(Event::Split(done));
         m.apply(Event::Failed(TunnelError::ServerDown));
-        assert_eq!(m.status().split, None);
+        assert!(seen(&m).is_empty());
         m.apply(connect("best"));
-        m.apply(Event::Split(split));
+        m.apply(Event::Split(done));
         m.apply(Event::Disconnect);
-        assert_eq!(m.status().split, None);
+        assert!(seen(&m).is_empty());
     }
 
     /// Процесс `:vpn` на Android не присылает `split` и может не прислать `blocked`.

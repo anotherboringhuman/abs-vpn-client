@@ -156,7 +156,7 @@ class GeoService : Service() {
     private fun accepted(dir: String, everything: String): Boolean = try {
         val env = JSONObject().put("xray.location.asset", dir)
         Xray.test(JSONObject(everything).put("env", env).toString())
-        Store.readLaunch(this)?.let { Xray.test(GeoNative.fit(dir, it.configFor("0", dir))) }
+        Store.readLaunch(this)?.let { Xray.test(GeoNative.fit(dir, Launch.ready(it.config, "0", dir, emptyMap()))) }
         true
     } catch (e: Xray.Failure) {
         false

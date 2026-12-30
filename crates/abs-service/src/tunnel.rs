@@ -9,20 +9,27 @@
 //! подключением и держится, пока человек не нажмёт «Отключить». Правила Windows к этому желанию
 //! приводит одна функция, `settle`: кто бы ни менял `hold`, последним сработает последнее.
 //!
+//! VPN, который уже работал, сам не выключается, если замолчал сервер: ядро остаётся, и как только
+//! сервер ответит, всё продолжится. Без ядра человек вышел бы в сеть мимо VPN, а при нём работают
+//! хотя бы сайты, которым VPN не нужен.
+//!
 //! «Приложения» (`split`): программы без VPN выходят в сеть через то же ядро. Поэтому, если пропал
 //! сервер, ядро с выбором программ не останавливаем: без связи остаются только программы,
 //! которые идут через VPN. Адреса сайтов на это время даёт запасной DNS (`spare`).
 
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use abs_core::apps::{Choice, Mode as Choosing, Split};
+use abs_core::apps::{Choice, Done, Mode as Choosing};
 use abs_core::diagnosis::{Findings, MARK, Outcome};
 use abs_core::geo::GeoBases;
 use abs_core::ipc::{Request, RequestError, Response, valid_server_id};
+use abs_core::places::MAX_PLACES;
 use abs_core::prepare::{self, prepare};
 use abs_core::routing;
+use abs_core::sites::Picks;
 use abs_core::split::{self, Here, Package, Spare};
 use abs_core::state::{Event, Machine, Status, TunnelError, TunnelState};
 use abs_core::{AppConfig, Secret};
@@ -56,6 +63,16 @@ pub enum Gate {
     Closed,
 }
 
+/// Что осталось от прежнего адаптера VPN, когда наше ядро уже не работает.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Remnant {
+    Nothing,
+    /// Windows его ещё не убрала.
+    Dead,
+    /// Через него кто-то работает: не мы, значит, другая сборка ABS VPN.
+    Alive,
+}
+
 /// Запущенное ядро.
 pub trait Core: Send {
     /// Процесс уже завершился.
@@ -70,6 +87,16 @@ pub trait Core: Send {
 pub trait Platform: Send + Sync + 'static {
     type Core: Core;
     fn uplink(&self) -> Uplink;
+    /// Что за чужой туннель забирает трафик: для журнала. Пусто или начинается с «: ».
+    fn rival(&self) -> String {
+        String::new()
+    }
+    /// Убрала ли Windows адаптер прежнего ядра.
+    fn remnant(&self) -> Remnant {
+        Remnant::Nothing
+    }
+    /// Адаптер с прежним именем не создаётся: следующее ядро возьмёт другое.
+    fn rename(&self) {}
     /// Под туннелем есть настоящая сеть.
     fn online(&self) -> bool;
     /// Счётчик: растёт, когда система сообщает о смене сети.
@@ -97,6 +124,10 @@ pub trait Platform: Send + Sync + 'static {
     /// Как шли запросы через туннель с запуска ядра: для журнала, без адресов. Пусто или начинается
     /// с «; ».
     fn probes(&self) -> String {
+        String::new()
+    }
+    /// На чём кончился последний неудачный запрос: для журнала, без адресов.
+    fn missed(&self) -> String {
         String::new()
     }
     /// Что проходит через туннель, а что нет: для отчёта в поддержку. `None` — адаптера нет.
@@ -168,6 +199,19 @@ pub struct Timing {
     pub suspect: Duration,
     /// Как часто смотрим, не обновились ли выбранные программы из Microsoft Store.
     pub packages: Duration,
+    /// Сколько раз подряд ядро, которое не запустилось, пробуем запустить снова, прежде чем сказать
+    /// об этом человеку. Обычно мешает то, что проходит за секунду.
+    pub retries: u32,
+    /// Столько ждём, пока Windows уберёт адаптер прежнего ядра.
+    pub vacate: Duration,
+    /// Ядро работает, а адаптера VPN нет столько времени: он пропал, и трафик идёт мимо.
+    pub bare: Duration,
+    /// Чужой VPN только что выключили, а его адаптер ещё виден: столько ждём, прежде чем сказать,
+    /// что он мешает.
+    pub rival: Duration,
+    /// То же, если наш VPN уже работал: настоящая сеть могла пропасть на секунды, и Windows
+    /// показывает вместо неё чужой адаптер.
+    pub rival_ongoing: Duration,
 }
 
 impl Default for Timing {
@@ -179,7 +223,7 @@ impl Default for Timing {
             again: Duration::from_millis(500),
             backoff: Duration::from_secs(1),
             backoff_max: Duration::from_secs(30),
-            restarts: 3,
+            restarts: 5,
             stable: Duration::from_secs(60),
             settle: Duration::from_millis(700),
             notice: Duration::from_secs(4),
@@ -190,6 +234,11 @@ impl Default for Timing {
             offline: Duration::from_secs(3),
             suspect: Duration::from_secs(10),
             packages: Duration::from_secs(60),
+            retries: 2,
+            vacate: Duration::from_secs(5),
+            bare: Duration::from_secs(3),
+            rival: Duration::from_secs(2),
+            rival_ongoing: Duration::from_secs(15),
         }
     }
 }
@@ -264,8 +313,10 @@ struct Inner {
     paused: bool,
     /// Сколько раз компьютер проснулся.
     wakes: u64,
-    /// Какие программы идут через VPN: выбор человека.
+    /// Какие программы и сайты идут через VPN: выбор человека.
     apps: Choice,
+    /// Элементы подписки для локаций из этого выбора, по id сервера.
+    servers: BTreeMap<String, Secret<Value>>,
     /// Сколько раз приложение присылало выбор.
     choices: u64,
 }
@@ -331,10 +382,10 @@ enum End {
 /// С чем запускаем ядро.
 struct Plan {
     config: Secret<String>,
-    /// Выбор программ, под который собран конфиг.
+    /// Выбор программ и сайтов, под который собран конфиг.
     choice: Choice,
-    /// Что из него действует. `None` — через VPN идут все.
-    split: Option<Split>,
+    /// Что из него действует. Пусто — через VPN идут все.
+    split: Done,
     /// Условия, по которым ядро узнаёт выбранные программы.
     programs: Vec<String>,
     /// Адреса сайтов Windows спрашивает через службу (`spare`), а не прямо у раздела `dns`.
@@ -368,6 +419,18 @@ enum Doubt {
     Echo,
     /// DNS через туннель не отвечает.
     Server,
+}
+
+impl Doubt {
+    /// Повод для проверки: для журнала.
+    const fn why(self) -> &'static str {
+        match self {
+            Self::Network => "сменилась сеть или компьютер проснулся",
+            Self::Noise => "Windows сообщила о мелочи в сети",
+            Self::Echo => "Windows сообщила о нашем адаптере",
+            Self::Server => "DNS через VPN молчит",
+        }
+    }
 }
 
 /// Ответ сети, спрошенный заранее, в соседнем потоке.
@@ -572,7 +635,7 @@ impl<P: Platform> Shared<P> {
         self.platform.open_spare(false);
         core.kill();
         self.platform.cleanup();
-        self.apply(generation, Event::Split(None));
+        self.apply(generation, Event::Split(Done::default()));
     }
 
     /// VPN не отвечает: адреса сайтов программам без VPN даёт запасной DNS.
@@ -711,15 +774,87 @@ impl<P: Platform> Shared<P> {
 
     // ------------------------------------------------------------ подключение
 
+    /// Идёт ли интернет через чужой VPN. Сразу не верим: его могли только что выключить.
+    /// `None` — сессия отменена.
+    fn uplink(&self, generation: Option<u64>, patience: Duration) -> Option<Uplink> {
+        let deadline = Instant::now() + patience;
+        loop {
+            let uplink = self.platform.uplink();
+            if uplink != Uplink::OtherVpn || Instant::now() >= deadline {
+                if uplink == Uplink::OtherVpn {
+                    self.platform
+                        .log(&format!("включён другой VPN{}", self.platform.rival()));
+                }
+                return Some(uplink);
+            }
+            match generation {
+                Some(generation) if !self.sleep(generation, self.timing.poll) => return None,
+                Some(_) => {}
+                None => std::thread::sleep(self.timing.poll),
+            }
+        }
+    }
+
+    /// Ждёт, пока Windows уберёт адаптер прежнего ядра. Новое ядро, запущенное раньше, взяло бы
+    /// его же, а он вот-вот исчезнет: VPN не включился бы или включился бы без связи.
+    /// `Some(Alive)` — адаптером пользуется кто-то ещё. `None` — сессия отменена.
+    fn vacate(&self, generation: u64) -> Option<Remnant> {
+        let begun = Instant::now();
+        loop {
+            let remnant = self.platform.remnant();
+            if remnant == Remnant::Nothing {
+                if begun.elapsed() >= self.timing.poll * 4 {
+                    self.platform.log(&format!(
+                        "ждали, пока Windows уберёт прежний адаптер VPN: {} мс",
+                        begun.elapsed().as_millis()
+                    ));
+                }
+                return Some(remnant);
+            }
+            if begun.elapsed() >= self.timing.vacate {
+                if remnant == Remnant::Dead {
+                    self.platform
+                        .log("Windows не убирает прежний адаптер VPN: берём другое имя");
+                    self.platform.rename();
+                }
+                return Some(remnant);
+            }
+            if !self.sleep(generation, self.timing.quick) {
+                return None;
+            }
+        }
+    }
+
+    /// Ядро живо, а адаптера нет уже давно. Ждать сервер тогда незачем: трафик в ядро не попадает.
+    /// `since` — с каких пор его не видно.
+    fn is_bare(&self, since: &mut Option<Instant>) -> bool {
+        if self.platform.adapter() {
+            *since = None;
+            return false;
+        }
+        since.get_or_insert_with(Instant::now).elapsed() >= self.timing.bare
+    }
+
     /// Запускает ядро и ждёт настоящего запроса через туннель. `early` — ответ сети, который
-    /// спросили до запуска ядра.
+    /// спросили до запуска ядра. `worked` — VPN в этой сессии уже работал: сервер молчит, а ядро
+    /// остаётся и ждёт его.
     fn start(
         self: &Arc<Self>,
         generation: u64,
         plan: &Plan,
         early: Option<&Early>,
         clock: Option<&Clock>,
+        worked: bool,
     ) -> Start<P::Core> {
+        match self.vacate(generation) {
+            None => return Start::Cancelled,
+            Some(Remnant::Alive) => {
+                self.platform
+                    .log("адаптер VPN занят: работает другая сборка ABS VPN");
+                return Start::Failed(TunnelError::OtherVpn);
+            }
+            Some(Remnant::Nothing | Remnant::Dead) => {}
+        }
         if !self.current(generation) {
             return Start::Cancelled;
         }
@@ -734,6 +869,7 @@ impl<P: Platform> Shared<P> {
         let begun = Instant::now();
         let mut network: Option<Ground> = None;
         let mut stirred: Option<Instant> = None;
+        let mut bare: Option<Instant> = None;
         let (mut told, mut let_in) = (false, false);
         let mut gate: Option<Answer<Gate>> = None;
         let mut check: Option<Answer<Option<Findings>>> = None;
@@ -796,9 +932,9 @@ impl<P: Platform> Shared<P> {
                 self.stop(generation, &mut core);
                 return Start::Failed(TunnelError::Broken);
             }
-            // Интернет закрыт, а VPN ещё не ответил. Программы без VPN этого не ждут: как только
+            // Интернет закрыт, а VPN ещё не ответил. Программы и сайты без VPN этого не ждут: как только
             // появился новый адаптер, пускаем к нему. Остальные упрутся в ядро, а не выйдут мимо.
-            let apart = plan.split.is_some() && self.inner().hold;
+            let apart = plan.split.past() && self.inner().hold;
             if apart && !let_in && self.platform.adapter() {
                 let_in = true;
                 let _ = self.settle(true);
@@ -825,19 +961,28 @@ impl<P: Platform> Shared<P> {
                 return Start::Portal;
             }
             let late = begun.elapsed() >= self.timing.ready;
+            if self.is_bare(&mut bare) && late {
+                self.platform
+                    .log("ядро работает, а адаптера VPN нет: запускаем заново");
+                self.stop(generation, &mut core);
+                return Start::Failed(TunnelError::Broken);
+            }
             if late && let Some(check) = check.take() {
                 self.platform.log(&format!(
                     "запрос через туннель не прошёл за отведённое время{}",
                     self.platform.probes()
                 ));
                 self.explain(&core, check.take());
+                if worked {
+                    self.apply(generation, Event::Waiting(Some(TunnelError::ServerDown)));
+                }
             }
-            if late && !(apart && let_in) {
+            if late && !(worked || apart && let_in) {
                 self.stop(generation, &mut core);
                 return Start::Failed(TunnelError::ServerDown);
             }
-            // С выбором программ и закрытым интернетом ядро не останавливаем: через него выходят
-            // программы без VPN. Но в новой сети пробуем запустить его заново. Считаем с этой
+            // VPN уже работал, или интернет закрыт, а через ядро выходят программы без VPN: его
+            // не останавливаем. Но в новой сети пробуем запустить заново. Считаем с этой
             // минуты, а не с запуска: появление нашего адаптера Windows тоже называет сменой сети.
             if late {
                 let now = self.ground();
@@ -881,17 +1026,19 @@ impl<P: Platform> Shared<P> {
     }
 
     /// Проверки до того, как трогать работающее соединение.
-    fn preflight(&self, source: &Secret<Value>, choice: &Choice) -> Result<Plan, TunnelError> {
-        match self.platform.uplink() {
-            Uplink::Ok => {}
-            Uplink::Offline => {
+    fn preflight(
+        &self,
+        server: &str,
+        source: &Secret<Value>,
+        choice: &Choice,
+    ) -> Result<Plan, TunnelError> {
+        match self.uplink(None, self.timing.rival) {
+            Some(Uplink::Offline) => {
                 self.platform.log("нет сети");
                 return Err(TunnelError::Offline);
             }
-            Uplink::OtherVpn => {
-                self.platform.log("включён другой VPN");
-                return Err(TunnelError::OtherVpn);
-            }
+            Some(Uplink::OtherVpn) => return Err(TunnelError::OtherVpn),
+            Some(Uplink::Ok) | None => {}
         }
         // Сначала базы: их выбирает `geo`, а `verify` сверяет уже выбранные.
         let mut geo = self
@@ -917,12 +1064,20 @@ impl<P: Platform> Shared<P> {
             for note in &prepared.notes {
                 self.platform.log(&format!("геобазы: {note}"));
             }
-            if let Some(plan) = self.split(prepared.config.expose(), choice) {
+            let places = self.places(server, choice, &geo);
+            // Помешать может чужая локация: тогда её программы и сайты идут через главный сервер,
+            // а остальной выбор действует.
+            let without = (!places.is_empty()).then(BTreeMap::new);
+            for places in [Some(places), without].into_iter().flatten() {
+                let config = prepared.config.expose();
+                let Some(plan) = self.split(server, config, choice, &places) else {
+                    break;
+                };
                 match self.platform.test(&plan.config) {
                     Ok(()) => return Ok(plan),
                     Err(why) => self
                         .platform
-                        .log(&format!("ядро не приняло конфиг с выбором программ: {why}")),
+                        .log(&format!("ядро не приняло конфиг с выбором человека: {why}")),
                 }
             }
             let config = Secret::new(prepared.config.expose().to_string());
@@ -930,7 +1085,7 @@ impl<P: Platform> Shared<P> {
                 return Ok(Plan {
                     config,
                     choice: choice.clone(),
-                    split: None,
+                    split: Done::default(),
                     programs: Vec::new(),
                     detour: false,
                 });
@@ -941,10 +1096,43 @@ impl<P: Platform> Shared<P> {
         }
     }
 
-    /// Конфиг, в котором программы разделены. `None` — делить нечего или нельзя: через VPN
+    /// Подготовленные конфиги локаций, которые человек дал программам и сайтам. Не подготовилась —
+    /// в списке её нет.
+    fn places(&self, server: &str, choice: &Choice, geo: &GeoBases) -> BTreeMap<String, Value> {
+        let sources: Vec<(String, Secret<Value>)> = {
+            let inner = self.inner();
+            let wanted = choice.servers().into_iter().filter(|id| *id != server);
+            wanted
+                .filter_map(|id| Some((id.to_string(), inner.servers.get(id)?.clone())))
+                .collect()
+        };
+        sources
+            .into_iter()
+            .filter_map(|(id, source)| {
+                let source = routing::apply(source.expose(), &self.app);
+                let windows = prepare::Platform::Windows;
+                match prepare(&source, windows, geo, &self.app.geo_aliases) {
+                    Ok(prepared) => Some((id, prepared.config.expose().clone())),
+                    Err(why) => {
+                        self.platform
+                            .log(&format!("локация {id} не подготовилась: {why}"));
+                        None
+                    }
+                }
+            })
+            .collect()
+    }
+
+    /// Конфиг, в котором программы и сайты разделены. `None` — делить нечего или нельзя: через VPN
     /// идут все.
-    fn split(&self, config: &Value, choice: &Choice) -> Option<Plan> {
-        if choice.apps.is_empty() {
+    fn split(
+        &self,
+        server: &str,
+        config: &Value,
+        choice: &Choice,
+        places: &BTreeMap<String, Value>,
+    ) -> Option<Plan> {
+        if choice.is_empty() {
             return None;
         }
         let (home, packages, spare) = (
@@ -956,18 +1144,22 @@ impl<P: Platform> Shared<P> {
                 .flatten(),
         );
         let here = Here {
+            platform: prepare::Platform::Windows,
             home: &home,
             packages: &packages,
             spare: spare.as_ref(),
+            server,
+            places,
+            hosts: &self.app.own_hosts(),
         };
         let mut config = config.clone();
         match split::apply(&mut config, choice, &here) {
-            Ok(split) => split.map(|split| {
+            Ok(split) => (!split.is_empty()).then(|| {
                 let config = config.to_string();
                 Plan {
                     choice: choice.clone(),
-                    split: Some(split),
-                    programs: split::programs(choice, &packages).0,
+                    split,
+                    programs: split::programs(choice, &packages),
                     // Владелец мог настроить DNS сам, тогда служба не вмешивается.
                     detour: config.contains(split::SPARE_LINK_TAG),
                     config: Secret::new(config),
@@ -975,20 +1167,20 @@ impl<P: Platform> Shared<P> {
             }),
             Err(why) => {
                 self.platform
-                    .log(&format!("выбор программ не действует: {why}"));
+                    .log(&format!("выбор человека не действует: {why}"));
                 None
             }
         }
     }
 
     /// Выбранная программа из Microsoft Store обновилась: у неё новая папка, о которой ядро
-    /// не знает, и она пошла через VPN. В «Только выбранных» ей туда и надо.
+    /// не знает, и она пошла через VPN. В «Только выбранных» ей туда и надо, если у неё нет
+    /// своей локации.
     fn updated(&self, plan: &Plan) -> bool {
-        plan.split.is_some()
-            && plan.choice.mode == Choosing::Except
+        plan.split.apps.is_some()
+            && (plan.choice.mode == Choosing::Except || !plan.choice.places.is_empty())
             && plan.choice.apps.iter().any(|id| !id.contains('\\'))
             && split::programs(&plan.choice, &self.platform.packages())
-                .0
                 .iter()
                 .any(|program| !plan.programs.contains(program))
     }
@@ -1010,7 +1202,7 @@ impl<P: Platform> Shared<P> {
                 }
                 self.platform.log(&format!("подключение: сервер {server}"));
                 let choice = self.inner().apps.clone();
-                self.preflight(source, &choice)
+                self.preflight(server, source, &choice)
             };
             match result {
                 Ok(plan) => return Some(plan),
@@ -1075,7 +1267,11 @@ impl<P: Platform> Shared<P> {
         let mut early = (!self.inner().hold).then(|| self.ask_early());
         // Неудача — ещё не повод сдаваться: VPN уже работал, или подключается само приложение.
         let mut keep = mode.patient;
+        // VPN в этой сессии уже работал.
+        let mut worked = false;
         let mut failures = 0u32;
+        // Сколько раз подряд ядро не запустилось.
+        let mut broken = 0u32;
         // Чем объяснить человеку, если попытки кончатся.
         let mut last = TunnelError::ServerDown;
         let mut first = true;
@@ -1086,19 +1282,17 @@ impl<P: Platform> Shared<P> {
                     self.platform.log(&format!("ядро не в порядке: {why}"));
                     return self.fail(generation, TunnelError::Broken);
                 }
-                match self.platform.uplink() {
-                    Uplink::Ok => {}
-                    Uplink::Offline if keep || mode.ongoing => {
+                match self.uplink(Some(generation), self.timing.rival_ongoing) {
+                    None => return,
+                    Some(Uplink::Ok) => {}
+                    Some(Uplink::Offline) if keep || mode.ongoing => {
                         if !self.wait_network(generation) {
                             return;
                         }
                         failures = 0;
                     }
-                    Uplink::Offline => return self.fail(generation, TunnelError::Offline),
-                    Uplink::OtherVpn => {
-                        self.platform.log("включён другой VPN");
-                        return self.fail(generation, TunnelError::OtherVpn);
-                    }
+                    Some(Uplink::Offline) => return self.fail(generation, TunnelError::Offline),
+                    Some(Uplink::OtherVpn) => return self.fail(generation, TunnelError::OtherVpn),
                 }
             }
             first = false;
@@ -1110,7 +1304,7 @@ impl<P: Platform> Shared<P> {
                 }
             }
             let (gate, steps) = (early.take(), clock.take());
-            let error = match self.start(generation, &plan, gate.as_ref(), steps.as_ref()) {
+            let error = match self.start(generation, &plan, gate.as_ref(), steps.as_ref(), worked) {
                 Start::Cancelled => return,
                 Start::Again => continue,
                 Start::Portal => {
@@ -1137,7 +1331,7 @@ impl<P: Platform> Shared<P> {
                         last = TunnelError::Broken;
                         Some(last)
                     } else {
-                        keep = true;
+                        (keep, worked, broken) = (true, true, 0);
                         last = TunnelError::ServerDown;
                         self.platform.log(&format!("подключено: сервер {server}"));
                         let up = Instant::now();
@@ -1179,10 +1373,26 @@ impl<P: Platform> Shared<P> {
                 }
             };
             if let Some(error) = error {
-                let offline = self.platform.uplink() == Uplink::Offline;
-                if !(keep || offline && mode.ongoing) {
+                if error == TunnelError::OtherVpn {
                     return self.fail(generation, error);
                 }
+                // Ядро не запустилось. Чаще всего мешает то, что проходит само: антивирус держит файл,
+                // Windows не успела убрать прежний адаптер. Поэтому пробуем ещё раз, а потом — с
+                // другим адаптером: прежний мог застрять до перезагрузки.
+                broken = if error == TunnelError::Broken {
+                    broken + 1
+                } else {
+                    0
+                };
+                let again = broken > 0 && broken <= self.timing.retries;
+                if broken == self.timing.retries {
+                    self.platform.rename();
+                }
+                let offline = self.platform.uplink() == Uplink::Offline;
+                if !(keep || again || offline && mode.ongoing) {
+                    return self.fail(generation, error);
+                }
+                last = error;
                 if offline {
                     // Виновата сеть, а не сервер: неудачей не считаем, а в начале круга её дождёмся.
                     if !self.sleep(generation, self.timing.backoff) {
@@ -1251,15 +1461,15 @@ impl<P: Platform> Shared<P> {
                     return End::Cancelled;
                 }
                 let old = std::mem::replace(&mut seen, self.ground());
-                // Без выбора программ перезапуск никому не мешает: связи и так нет ни у кого.
-                if plan.split.is_none() || seen.differs(old) {
+                // Сеть та же: перезапуск, скорее всего, не поможет, а мимо VPN на это время вышли бы все.
+                if seen.differs(old) {
                     Doubt::Network
                 } else if seen.others != old.others {
                     Doubt::Noise
                 } else {
                     Doubt::Echo
                 }
-            } else if plan.split.is_some()
+            } else if plan.split.apps.is_some()
                 && probed.elapsed() >= self.timing.suspect
                 && self.platform.spare_asked()
             {
@@ -1306,13 +1516,20 @@ impl<P: Platform> Shared<P> {
     ) -> Option<End> {
         let mut ground = self.ground();
         let mut stirred = (doubt == Doubt::Noise).then(Instant::now);
-        let mut told = false;
-        let mut tell = || {
-            if !std::mem::replace(&mut told, true) {
+        let mut told: Option<Instant> = None;
+        let mut tell = |why: &str| {
+            if told.is_none() {
+                told = Some(Instant::now());
+                self.platform
+                    .log(&format!("связь через VPN пропала: {why}"));
                 self.apply(generation, Event::CoreLost);
             }
         };
+        // Сеть прежняя, и один пропавший запрос — ещё не обрыв. DNS (`Server`) уже спросили дважды.
+        let mut spare_try = matches!(doubt, Doubt::Noise | Doubt::Echo);
+        let mut waiting = false;
         let mut failing: Option<Instant> = None;
+        let mut bare: Option<Instant> = None;
         let mut asked = false;
         loop {
             if core.exited() {
@@ -1320,6 +1537,12 @@ impl<P: Platform> Shared<P> {
             }
             if self.moved(plan) {
                 return Some(End::Moved);
+            }
+            if self.is_bare(&mut bare) {
+                tell("адаптер VPN пропал");
+                self.platform
+                    .log("ядро работает, а адаптера VPN нет: запускаем заново");
+                return Some(End::Stale);
             }
             if doubt != Doubt::Network && self.moment() != ground.moment {
                 let old = std::mem::replace(&mut ground, self.ground());
@@ -1331,26 +1554,43 @@ impl<P: Platform> Shared<P> {
                 }
             }
             if !self.platform.online() {
-                tell();
+                tell("нет сети");
                 if !self.wait_network(generation) {
                     return Some(End::Cancelled);
                 }
                 doubt = Doubt::Network;
-                (failing, asked) = (None, false);
+                (failing, asked, waiting) = (None, false, false);
                 continue;
             }
             let Some(answer) = self.aside(generation, P::probe) else {
                 return Some(End::Cancelled);
             };
             if answer == Probe::Ok {
+                if let Some(told) = told {
+                    self.platform.log(&format!(
+                        "связь через VPN вернулась через {} с",
+                        told.elapsed().as_secs()
+                    ));
+                }
                 self.recovered();
                 self.platform.spare_asked();
                 let now_ms = self.platform.now_ms();
                 self.apply(generation, Event::Ready { now_ms });
                 return None;
             }
-            tell();
+            if std::mem::take(&mut spare_try) && doubt != Doubt::Network {
+                if !self.sleep(generation, self.timing.poll) {
+                    return Some(End::Cancelled);
+                }
+                continue;
+            }
+            tell(&format!("{}; {}", doubt.why(), self.platform.missed()));
             let since = *failing.get_or_insert_with(Instant::now);
+            // Говорим человеку, чего ждём: VPN сам не выключится.
+            if !waiting && since.elapsed() >= self.timing.ready {
+                waiting = true;
+                self.apply(generation, Event::Waiting(Some(TunnelError::ServerDown)));
+            }
             if doubt == Doubt::Server {
                 self.lost(plan);
             }
@@ -1368,7 +1608,7 @@ impl<P: Platform> Shared<P> {
                     if core.exited() {
                         return Some(End::Stale);
                     }
-                    (failing, asked) = (None, false);
+                    (failing, asked, waiting) = (None, false, false);
                     continue;
                 }
             }
@@ -1529,6 +1769,7 @@ impl<P: Platform> Engine<P> {
                     paused: false,
                     wakes: 0,
                     apps: Choice::default(),
+                    servers: BTreeMap::new(),
                     choices: 0,
                 }),
                 changed: Condvar::new(),
@@ -1690,25 +1931,48 @@ impl<P: Platform> Engine<P> {
         }
     }
 
-    /// Какие программы идут через VPN. Работающая сессия увидит новый выбор сама и запустит
-    /// ядро заново.
-    fn set_apps(&self, choice: Choice) -> Response {
-        if !choice.valid_programs() {
+    /// Какие программы и сайты идут через VPN. Работающая сессия увидит новый выбор сама и запустит
+    /// ядро заново. Изменился только элемент подписки какой-то локации — связь не прерываем: новый
+    /// понадобится при следующем запуске ядра, как и у главного сервера.
+    fn set_apps(&self, choice: Choice, mut servers: BTreeMap<String, Secret<Value>>) -> Response {
+        if !choice.valid_programs() || !choice.sites.is_valid() {
             self.shared
                 .platform
-                .log("выбор программ не принят: в списке не программы");
+                .log("выбор не принят: в списке не программы или не сайты");
             return Response::Error {
                 code: RequestError::BadApps,
             };
         }
+        let wanted = choice.servers();
+        servers.retain(|id, _| wanted.contains(id.as_str()));
+        let odd = |config: &Secret<Value>| {
+            !config.expose().is_object() || prepare::file_field(config.expose()).is_some()
+        };
+        if servers.len() > MAX_PLACES || servers.values().any(odd) {
+            self.shared
+                .platform
+                .log("выбор не принят: локаций слишком много или в них путь к файлу");
+            return Response::Error {
+                code: RequestError::BadConfig,
+            };
+        }
         // Пусто в любом режиме значит одно: через VPN идут все. Ради этого связь не прерываем.
-        let choice = if choice.apps.is_empty() {
-            Choice::default()
+        let sites = if choice.sites.sites.is_empty() {
+            Picks::default()
         } else {
-            choice
+            choice.sites.clone()
+        };
+        let choice = if choice.apps.is_empty() {
+            Choice {
+                sites,
+                ..Choice::default()
+            }
+        } else {
+            Choice { sites, ..choice }
         };
         let mut inner = self.shared.inner();
         inner.apps = choice;
+        inner.servers = servers;
         inner.choices += 1;
         drop(inner);
         self.shared.changed.notify_all();
@@ -1763,19 +2027,28 @@ impl<P: Platform> Engine<P> {
                 apps,
                 helpers,
                 apart,
-            } => self.set_apps(Choice {
-                mode,
-                apps,
-                helpers,
-                apart,
-            }),
+                places,
+                sites,
+                servers,
+            } => {
+                let choice = Choice {
+                    mode,
+                    apps,
+                    helpers,
+                    apart,
+                    places,
+                    sites,
+                };
+                self.set_apps(choice, servers)
+            }
             Request::SignIn {} => self.sign_in(),
             Request::Status {} | Request::Watch {} => Response::Status(self.status()),
-            // `Route` и `MuteDns` в тестовой сборке обрабатывает канал, в настоящем релизе их нет.
+            // Последние три в тестовой сборке обрабатывает канал, в настоящем релизе их нет.
             Request::Version {}
             | Request::Probe { .. }
             | Request::Route { .. }
-            | Request::MuteDns { .. } => Response::Error {
+            | Request::MuteDns { .. }
+            | Request::RenameAdapter {} => Response::Error {
                 code: RequestError::Unsupported,
             },
         }
@@ -1832,7 +2105,14 @@ mod tests {
         flaps: bool,
         /// Ядро не принимает конфиг с выбором программ.
         split_fails: bool,
+        /// Ядро не принимает конфиг, в котором есть ещё одна локация.
+        places_fail: bool,
         packages: Vec<Package>,
+        /// Что осталось от прежнего адаптера и сколько раз ядру давали другое имя.
+        remnant: Option<Remnant>,
+        renamed: usize,
+        /// Ядро живо, а адаптера у него нет.
+        bare: bool,
         spare_open: bool,
         spare_asked: bool,
         /// Адаптер нового ядра ещё не появился: Windows сообщит о нём как о смене сети.
@@ -1928,6 +2208,12 @@ mod tests {
                 Uplink::Ok
             })
         }
+        fn remnant(&self) -> Remnant {
+            self.state().remnant.unwrap_or(Remnant::Nothing)
+        }
+        fn rename(&self) {
+            self.state().renamed += 1;
+        }
         fn online(&self) -> bool {
             !self.state().offline
         }
@@ -1996,6 +2282,9 @@ mod tests {
             if self.state().test_fails || split && self.state().split_fails {
                 return Err("bad".into());
             }
+            if config.expose().contains("abs-p0-") && self.state().places_fail {
+                return Err("bad place".into());
+            }
             Ok(())
         }
         fn spawn(&self, config: &Secret<String>) -> Result<FakeCore, String> {
@@ -2026,7 +2315,7 @@ mod tests {
                 return Probe::NotYet;
             }
             let state = self.state();
-            if state.probe_ok && !state.stale && !state.offline && !state.portal {
+            if state.probe_ok && !state.stale && !state.offline && !state.portal && !state.bare {
                 if state.flaps
                     && let Some(flag) = &state.crash
                 {
@@ -2056,7 +2345,7 @@ mod tests {
             self.cleanups.fetch_add(1, Ordering::SeqCst);
         }
         fn adapter(&self) -> bool {
-            let up = self.alive.load(Ordering::SeqCst) > 0;
+            let up = self.alive.load(Ordering::SeqCst) > 0 && !self.state().bare;
             if up && std::mem::take(&mut self.state().adapter_new) {
                 self.echo();
             }
@@ -2107,6 +2396,11 @@ mod tests {
             offline: Duration::from_millis(10),
             suspect: Duration::from_millis(10),
             packages: Duration::from_millis(20),
+            retries: 2,
+            vacate: Duration::from_millis(40),
+            bare: Duration::from_millis(30),
+            rival: Duration::from_millis(20),
+            rival_ongoing: Duration::from_millis(100),
         }
     }
 
@@ -2232,13 +2526,13 @@ mod tests {
         off_with(&engine, TunnelError::ServerDown);
         assert_eq!(fake.alive.load(Ordering::SeqCst), 0);
 
-        fake.state().plan = [Run::Dies].into();
+        fake.state().plan = [Run::Dies; 3].into();
         connect(&engine, "best");
         off_with(&engine, TunnelError::Broken);
         assert_eq!(
             fake.spawned.load(Ordering::SeqCst),
-            2,
-            "первое подключение не повторяем"
+            4,
+            "молчащий сервер не повторяем, а незапустившееся ядро — дважды"
         );
     }
 
@@ -2315,14 +2609,16 @@ mod tests {
 
     /// Команду для живой проверки логика не знает: в настоящем релизе ответ будет таким.
     #[test]
-    fn muting_dns_is_not_a_real_command() {
+    fn test_commands_are_not_real_ones() {
         let engine = engine(&Arc::new(Fake::default()));
-        assert_eq!(
-            engine.handle(Request::MuteDns { on: true }),
-            Response::Error {
-                code: RequestError::Unsupported
-            }
-        );
+        for request in [Request::MuteDns { on: true }, Request::RenameAdapter {}] {
+            assert_eq!(
+                engine.handle(request),
+                Response::Error {
+                    code: RequestError::Unsupported
+                }
+            );
+        }
     }
 
     /// То же с Kill Switch: интернет закрыт и пока ядро меняется.
@@ -2381,14 +2677,168 @@ mod tests {
     #[test]
     fn gives_up_after_several_restarts() {
         let fake = Arc::new(Fake::default());
-        fake.state().plan = [Run::Works, Run::Dies, Run::Silent, Run::Dies].into();
+        fake.state().plan = [Run::Works, Run::Dies, Run::Dies, Run::Dies].into();
         let engine = engine(&fake);
         connect(&engine, "best");
         wait(&engine, |s| s.state == TunnelState::On);
         fake.crash();
-        off_with(&engine, TunnelError::ServerDown);
+        off_with(&engine, TunnelError::Broken);
         assert_eq!(fake.spawned.load(Ordering::SeqCst), 4);
         assert_eq!(fake.alive.load(Ordering::SeqCst), 0);
+    }
+
+    /// Жалоба 30.12.2026: «помогает только перезагрузка». Ядро не запустилось — пробуем ещё, а
+    /// под конец с другим адаптером: прежний мог застрять.
+    #[test]
+    fn a_core_that_did_not_start_is_tried_again() {
+        let fake = Arc::new(Fake::default());
+        fake.state().plan = [Run::Dies, Run::Dies].into();
+        let engine = engine(&fake);
+        connect(&engine, "best");
+        assert_eq!(on(&engine).error, None);
+        assert_eq!((fake.spawns(), fake.state().renamed), (3, 1));
+        engine.shutdown();
+
+        // Но не бесконечно: человек должен узнать, что VPN не включается.
+        fake.state().plan = [Run::Dies; 10].into();
+        connect(&engine, "best");
+        off_with(&engine, TunnelError::Broken);
+        assert_eq!(fake.spawns(), 6);
+        assert_eq!(fake.alive.load(Ordering::SeqCst), 0);
+    }
+
+    /// Новое ядро не запускаем, пока Windows не убрала адаптер прежнего.
+    #[test]
+    fn a_new_core_waits_for_the_old_adapter() {
+        let fake = Arc::new(Fake::default());
+        let slow = Timing {
+            vacate: Duration::from_secs(5),
+            ..timing()
+        };
+        let engine = engine_with(&fake, slow);
+        fake.state().remnant = Some(Remnant::Dead);
+        connect(&engine, "best");
+        std::thread::sleep(Duration::from_millis(60));
+        assert_eq!(fake.spawns(), 0);
+        fake.state().remnant = None;
+        on(&engine);
+        assert_eq!((fake.spawns(), fake.state().renamed), (1, 0));
+        // «Отключить» этого не ждёт.
+        fake.state().remnant = Some(Remnant::Dead);
+        connect(&engine, "s1");
+        std::thread::sleep(Duration::from_millis(60));
+        let begun = Instant::now();
+        engine.shutdown();
+        assert!(begun.elapsed() < Duration::from_secs(1));
+        assert_eq!(fake.spawns(), 1);
+    }
+
+    #[test]
+    fn a_stuck_adapter_does_not_need_a_reboot() {
+        let fake = Arc::new(Fake::default());
+        fake.state().remnant = Some(Remnant::Dead);
+        let engine = engine(&fake);
+        connect(&engine, "best");
+        on(&engine);
+        assert_eq!((fake.spawns(), fake.state().renamed), (1, 1));
+        engine.shutdown();
+
+        // Через адаптер кто-то работает: это другая сборка, вдвоём нельзя.
+        fake.state().remnant = Some(Remnant::Alive);
+        connect(&engine, "best");
+        off_with(&engine, TunnelError::OtherVpn);
+        assert_eq!(fake.spawns(), 1);
+    }
+
+    /// Адаптер пропал, а ядро живо: ждать сервер бесполезно, трафик в это время идёт мимо.
+    #[test]
+    fn a_core_without_an_adapter_is_restarted() {
+        let fake = Arc::new(Fake::default());
+        let engine = engine(&fake);
+        connect(&engine, "best");
+        let first = on(&engine);
+        // Пропал у работающего ядра: Windows сообщает о мелочи, а запрос не проходит.
+        fake.state().bare = true;
+        fake.noise();
+        wait_for(|| fake.spawns() >= 2);
+        // Новое ядро тоже осталось без адаптера: пробуем снова, под конец с другим именем.
+        wait_for(|| fake.state().renamed >= 1);
+        fake.state().bare = false;
+        assert_eq!(on(&engine).since, first.since);
+        engine.shutdown();
+    }
+
+    /// Чужой VPN только что выключили, или настоящая сеть пропала на миг: это не помеха.
+    #[test]
+    fn another_vpn_is_not_believed_at_once() {
+        let fake = Arc::new(Fake::default());
+        let slow = Timing {
+            rival: Duration::from_secs(5),
+            rival_ongoing: Duration::from_secs(5),
+            ..timing()
+        };
+        let engine = engine_with(&fake, slow);
+        fake.state().uplink = Some(Uplink::OtherVpn);
+        connect(&engine, "best");
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(engine.status().state, TunnelState::Connecting);
+        fake.state().uplink = None;
+        let first = on(&engine);
+
+        fake.state().uplink = Some(Uplink::OtherVpn);
+        fake.crash();
+        wait(&engine, |s| s.state == TunnelState::Reconnecting);
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(engine.status().state, TunnelState::Reconnecting);
+        fake.state().uplink = None;
+        assert_eq!(on(&engine).since, first.since);
+        engine.shutdown();
+    }
+
+    /// Сервер пропал, а VPN до этого работал: ядро ждёт его, сколько бы ни пришлось, и
+    /// мимо VPN никто не выходит. Kill Switch здесь выключен.
+    #[test]
+    fn a_silent_server_does_not_turn_the_vpn_off() {
+        let fake = Arc::new(Fake::default());
+        let engine = engine(&fake);
+        connect(&engine, "best");
+        let first = on(&engine);
+        // Ядро упало, а новое не дозвалось сервера.
+        fake.state().plan = [Run::Silent].into();
+        fake.crash();
+        let waiting = wait(&engine, |s| s.error == Some(TunnelError::ServerDown));
+        assert_eq!(waiting.state, TunnelState::Reconnecting);
+        long();
+        assert_eq!(engine.status().state, TunnelState::Reconnecting);
+        assert_eq!(fake.spawns(), 2, "ядро не перезапускали");
+        fake.state().probe_ok = true;
+        let again = on(&engine);
+        assert_eq!((again.since, again.error), (first.since, None));
+
+        // То же, если о пропаже узнали по мелочи в сети.
+        fake.state().stale = true;
+        fake.noise();
+        wait(&engine, |s| s.error == Some(TunnelError::ServerDown));
+        assert_eq!(fake.spawns(), 2);
+        fake.state().stale = false;
+        assert_eq!(on(&engine).error, None);
+        engine.shutdown();
+    }
+
+    /// Windows сообщила о мелочи, и как раз в этот миг потерялся один запрос.
+    #[test]
+    fn one_lost_request_is_not_a_reconnect() {
+        let fake = Arc::new(Fake::default());
+        let engine = engine(&fake);
+        connect(&engine, "best");
+        let revision = on(&engine).revision;
+        fake.state().hangs = [Duration::from_millis(1)].into();
+        fake.noise();
+        wait_for(|| fake.state().hangs.is_empty());
+        std::thread::sleep(Duration::from_millis(60));
+        assert_eq!(engine.status().revision, revision);
+        assert_eq!(fake.spawns(), 1);
+        engine.shutdown();
     }
 
     /// Ядро, которое каждый раз поднимается и сразу падает, не крутится бесконечно.
@@ -3106,18 +3556,34 @@ mod tests {
 
     // ------------------------------------------------------------ «Приложения»
 
-    use abs_core::apps::Mode as Apps;
+    use abs_core::apps::{Mode as Apps, Split};
 
     const STEAM: &str = r"D:\Steam\";
     const BANK: &str = "Bank_8wekyb3d8bbwe";
 
-    fn choose(engine: &Engine<Arc<Fake>>, mode: Apps, apps: &[&str]) -> Response {
+    fn pick(
+        engine: &Engine<Arc<Fake>>,
+        choice: Choice,
+        servers: BTreeMap<String, Secret<Value>>,
+    ) -> Response {
         engine.handle(Request::SetApps {
+            mode: choice.mode,
+            apps: choice.apps,
+            helpers: choice.helpers,
+            apart: choice.apart,
+            places: choice.places,
+            sites: choice.sites,
+            servers,
+        })
+    }
+
+    fn choose(engine: &Engine<Arc<Fake>>, mode: Apps, apps: &[&str]) -> Response {
+        let choice = Choice {
             mode,
             apps: apps.iter().map(ToString::to_string).collect(),
-            helpers: [].into(),
-            apart: [].into(),
-        })
+            ..Choice::default()
+        };
+        pick(engine, choice, BTreeMap::new())
     }
 
     fn package(path: &str) -> Package {
@@ -3128,7 +3594,11 @@ mod tests {
     }
 
     fn split_of(mode: Apps, count: u32) -> Option<Split> {
-        Some(Split { mode, count })
+        Some(Split {
+            mode,
+            count,
+            placed: 0,
+        })
     }
 
     /// Ждёт, пока в поддельной Windows `done` станет верно.
@@ -3154,6 +3624,96 @@ mod tests {
         connect(&engine, "best");
         assert_eq!(on(&engine).split, split_of(Apps::Except, 1));
         (fake, engine)
+    }
+
+    /// Программа и сайт со своей локацией `s2`, ещё один сайт — мимо VPN.
+    fn placed() -> Choice {
+        Choice {
+            apps: [STEAM.to_string()].into(),
+            places: [(STEAM.to_string(), "s2".to_string())].into(),
+            sites: Picks {
+                sites: ["youtube".to_string(), "ozon".to_string()].into(),
+                places: [("youtube".to_string(), "s2".to_string())].into(),
+                ..Picks::default()
+            },
+            ..Choice::default()
+        }
+    }
+
+    fn place(address: &str) -> BTreeMap<String, Secret<Value>> {
+        let config = json!({ "outbounds": [{ "protocol": "vless",
+            "settings": { "address": address, "port": 443 } }] });
+        [("s2".to_string(), Secret::new(config))].into()
+    }
+
+    #[test]
+    fn places_and_sites_reach_the_core_and_the_status() {
+        let fake = Arc::new(Fake::default());
+        let engine = engine(&fake);
+        assert_eq!(pick(&engine, placed(), place("a.example")), Response::Ok);
+        connect(&engine, "best");
+        let status = on(&engine);
+        let counted = |count, placed| {
+            Some(Split {
+                mode: Apps::Except,
+                count,
+                placed,
+            })
+        };
+        assert_eq!((status.split, status.sites), (counted(1, 1), counted(2, 1)));
+        assert!(fake.state().config.contains("a.example"));
+        // Подписка обновилась, выбор прежний: связь из-за этого не прерывается.
+        assert_eq!(pick(&engine, placed(), place("b.example")), Response::Ok);
+        std::thread::sleep(Duration::from_millis(80));
+        assert_eq!(fake.spawns(), 1);
+        // Новый элемент подписки понадобится, когда ядро запустится снова.
+        connect(&engine, "best");
+        wait_fake(&fake, |s| s.config.contains("b.example"));
+        engine.shutdown();
+    }
+
+    /// Локация, с которой ядро не запускается, не отменяет остальной выбор.
+    #[test]
+    fn a_bad_place_does_not_cancel_the_choice() {
+        let fake = Arc::new(Fake::default());
+        fake.state().places_fail = true;
+        let engine = engine(&fake);
+        pick(&engine, placed(), place("a.example"));
+        connect(&engine, "best");
+        // Ни одна локация не работает, и служба не говорит, что она есть.
+        let status = on(&engine);
+        assert_eq!(status.split.map(|s| (s.count, s.placed)), Some((0, 0)));
+        assert_eq!(status.sites.map(|s| (s.count, s.placed)), Some((1, 0)));
+        let config = fake.state().config.clone();
+        assert!(!config.contains("a.example") && config.contains("domain:ozon.ru"));
+        engine.shutdown();
+    }
+
+    #[test]
+    fn odd_sites_and_places_are_refused() {
+        let fake = Arc::new(Fake::default());
+        let engine = engine(&fake);
+        let refused = |code| Response::Error { code };
+        let mut choice = placed();
+        choice.sites.sites.insert("geosite:ru".into());
+        assert_eq!(
+            pick(&engine, choice, place("a.example")),
+            refused(RequestError::BadApps)
+        );
+        // Путь к файлу в элементе подписки прочитала бы служба с правами системы.
+        let file = json!({ "outbounds": [{ "protocol": "vless", "streamSettings": {
+            "tlsSettings": { "certificates": [{ "certificateFile": "C:\\secret" }] } } }] });
+        let file = [("s2".to_string(), Secret::new(file))].into();
+        assert_eq!(
+            pick(&engine, placed(), file),
+            refused(RequestError::BadConfig)
+        );
+        // Лишнее, чего нет в выборе, служба не хранит.
+        let mut extra = place("a.example");
+        extra.insert("s9".into(), Secret::new(json!({ "outbounds": [] })));
+        assert_eq!(pick(&engine, placed(), extra), Response::Ok);
+        assert_eq!(engine.shared.inner().servers.len(), 1);
+        engine.shutdown();
     }
 
     #[test]
@@ -3210,12 +3770,14 @@ mod tests {
     fn helpers_reach_the_core_but_are_not_counted() {
         let (fake, engine) = with_steam(false);
         let ask = |apart: &str| {
-            engine.handle(Request::SetApps {
+            let choice = Choice {
                 mode: Apps::Except,
                 apps: [STEAM.to_string()].into(),
                 helpers: [r"C:\Users\U\AppData\Local\Steam\".to_string()].into(),
                 apart: [apart.to_string()].into(),
-            })
+                ..Choice::default()
+            };
+            pick(&engine, choice, BTreeMap::new())
         };
         assert_eq!(
             ask(r"D:\Other\common\"),
@@ -3345,10 +3907,10 @@ mod tests {
         engine.shutdown();
     }
 
-    /// Сеть и правда другая — ждём недолго. Без выбора программ беречь некого.
+    /// Сеть и правда другая — ждём недолго.
     #[test]
     fn stuck_core_is_restarted_soon_when_the_network_changes() {
-        for (split, real) in [(true, true), (false, false)] {
+        for split in [true, false] {
             let fake = Arc::new(Fake::default());
             let engine = engine(&fake);
             if split {
@@ -3358,13 +3920,9 @@ mod tests {
             on(&engine);
             let begun = Instant::now();
             fake.state().stale = true;
-            if real {
-                fake.network(|_| {})
-            } else {
-                fake.noise()
-            }
+            fake.network(|_| {});
             while fake.spawns() < 2 {
-                assert!(begun.elapsed() < timing().noise, "{split} {real}");
+                assert!(begun.elapsed() < timing().noise, "{split}");
                 std::thread::sleep(Duration::from_millis(2));
             }
             on(&engine);

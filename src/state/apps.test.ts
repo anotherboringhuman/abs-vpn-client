@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { makeI18n } from '../i18n';
 import type { Apps } from '../vpn/types';
-import { appNote, appsText, chosenApps, markedApps, matchesApp, sortApps, toggleApp, workingApps } from './apps';
+import { appNote, markedApps, matchesApp, sortApps, workingApps } from './apps';
+import { toggle } from './choice';
 
-const APPS: Apps = { mode: 'except', except: ['ru.bank'], only: ['org.messenger'] };
+const APPS: Apps = { mode: 'except', except: ['ru.bank'], only: ['org.messenger'], places: {} };
 const PHONE = [
   { id: 'org.messenger', name: 'Мессенджер' },
   { id: 'ru.bank', name: 'Банк' },
@@ -12,27 +13,18 @@ const PHONE = [
 ];
 
 describe('приложения', () => {
-  it('у каждого режима свой список', () => {
-    const next = toggleApp(APPS, 'com.player');
-    expect(next.except).toEqual(['com.player', 'ru.bank']);
-    expect(next.only).toEqual(['org.messenger']);
-    expect(chosenApps({ ...next, mode: 'only' })).toEqual(['org.messenger']);
-    // Отметили и сняли — выбор прежний, VPN не переподключается.
-    expect(toggleApp(next, 'com.player')).toEqual(APPS);
-  });
-
   it('удалённые приложения не считаются, но выбор их помнит', () => {
     const apps = { ...APPS, except: ['ru.bank', 'ru.gone'] };
     expect([...markedApps(apps, PHONE)]).toEqual(['ru.bank']);
-    expect(toggleApp(apps, 'com.player').except).toEqual(['com.player', 'ru.bank', 'ru.gone']);
+    expect(toggle(apps, 'com.player').except).toEqual(['com.player', 'ru.bank', 'ru.gone']);
   });
 
   it('все отмеченные удалены — через VPN идут все', () => {
     const own = [{ id: 'D:\\Tool\\', name: 'Tool', missing: true }, { id: 'D:\\Game\\', name: 'Game' }];
-    const only = (ids: string[]): Apps => ({ mode: 'only', except: [], only: ids });
-    expect(workingApps(only(['D:\\Tool\\']), own)).toBe(0);
-    expect(workingApps(only(['D:\\Game\\', 'D:\\Tool\\']), own)).toBe(2);
-    expect(workingApps(only(['Gone_8wekyb3d8bbwe']), own)).toBe(0);
+    const only = (ids: string[]): Apps => ({ mode: 'only', except: [], only: ids, places: { 'D:\\Game\\': 'pl' } });
+    expect(workingApps(only(['D:\\Tool\\']), own).count).toBe(0);
+    expect(workingApps(only(['D:\\Game\\', 'D:\\Tool\\']), own)).toEqual({ mode: 'only', count: 2, placed: 1 });
+    expect(workingApps(only(['Gone_8wekyb3d8bbwe']), own).count).toBe(0);
   });
 
   it('отмеченные — сверху, остальные по алфавиту', () => {
@@ -60,12 +52,4 @@ describe('приложения', () => {
     expect(PHONE.filter((a) => matchesApp(a, ''))).toHaveLength(4);
   });
 
-  it('говорит, сколько приложений без VPN', () => {
-    const ru = makeI18n('ru');
-    expect(appsText({ mode: 'only', count: 0 }, ru)).toBe('Все приложения через VPN');
-    expect(appsText({ mode: 'except', count: 1 }, ru)).toBe('1 приложение без VPN');
-    expect(appsText({ mode: 'except', count: 3 }, ru)).toBe('3 приложения без VPN');
-    expect(appsText({ mode: 'only', count: 12 }, ru)).toBe('Через VPN только 12 приложений');
-    expect(appsText({ mode: 'only', count: 1 }, makeI18n('en'))).toBe('Only 1 app uses the VPN');
-  });
 });

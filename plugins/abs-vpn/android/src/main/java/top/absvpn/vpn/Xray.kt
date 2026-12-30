@@ -1,9 +1,13 @@
 package top.absvpn.vpn
 
+import android.os.Build
 import android.util.Log
 import libXray.DialerController
 import libXray.LibXray
+import libXray.ProcessFinder
 import org.json.JSONObject
+import java.net.InetAddress
+import java.net.InetSocketAddress
 
 /**
  * Все вызовы libXray — только здесь: его API не обещает стабильности (docs/core.md).
@@ -74,6 +78,27 @@ internal object Xray {
 
     fun resetDns() {
         LibXray.resetDNS()
+    }
+
+    /**
+     * Чьё это соединение: по номеру приложения ядро узнаёт те, у которых своя локация. `uidOf` —
+     * протокол (`tcp` или `udp`), откуда и куда; `null` — неизвестно, и оно идёт через главный
+     * сервер. До Android 10 ядро читает номера само.
+     */
+    fun findOwnersWith(uidOf: (String, InetSocketAddress, InetSocketAddress) -> Int?) {
+        val finder = ProcessFinder { network, fromIp, fromPort, toIp, toPort ->
+            val uid = try {
+                uidOf(
+                    network,
+                    InetSocketAddress(InetAddress.getByName(fromIp), fromPort.toInt()),
+                    InetSocketAddress(InetAddress.getByName(toIp), toPort.toInt()),
+                )
+            } catch (e: Exception) {
+                null
+            }
+            (uid ?: -1).toLong()
+        }
+        LibXray.registerProcessFinder(finder, Build.VERSION.SDK_INT.toLong())
     }
 
     private fun controller(protect: (Int) -> Boolean) = DialerController { fd -> protect(fd.toInt()) }

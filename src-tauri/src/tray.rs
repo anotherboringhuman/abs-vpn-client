@@ -113,6 +113,10 @@ impl Tray {
         let text = match error {
             ErrorCode::Blocked => "tray.blockedText".to_string(),
             ErrorCode::Portal => "tray.portalText".to_string(),
+            // VPN уже работал и вернётся сам.
+            ErrorCode::ServerDown if summary.state != TunnelState::Off => {
+                format!("{key}.textWaiting")
+            }
             _ => format!("{key}.text"),
         };
         let _ = app

@@ -13,6 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { androidEnv } from './android.mjs';
+import { checkDns } from './core-check.mjs';
 import { unzip } from './lib-zip.mjs';
 
 const CORE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'core');
@@ -183,6 +184,7 @@ export async function buildCore(versions, { again = false } = {}) {
   // У libXray.aar суммы нет: файл зависит ещё и от версии NDK.
   const sum = sha256(fs.readFileSync(ready(files.xray)));
   if (sum !== versions.build.sha256) throw new Error(`xray.exe: SHA-256 ${sum}, а в core/versions.json записан другой`);
+  if (missing.length) await checkDns(ready(files.xray));
   return Object.fromEntries(wanted.map(([, target]) => [target, fs.readFileSync(ready(target))]));
 }
 

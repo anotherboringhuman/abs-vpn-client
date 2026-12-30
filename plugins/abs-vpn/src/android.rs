@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use abs_core::apps::Split;
+use abs_core::apps::{Chosen, Done, Split};
 use abs_core::geo::GeoBases;
 use abs_core::ipc::RequestError;
 use abs_core::key::Device;
@@ -117,28 +117,23 @@ fn build<R: Runtime>(
     config: &Secret<Value>,
     app: &AppConfig,
     labels: &Labels,
+    chosen: &Chosen,
 ) -> Result<Option<Secret<String>>> {
-    let source = Secret::new(routing::apply(config.expose(), app));
-    let built = launch::build(
-        server,
-        source.expose(),
-        &geo(handle)?.0,
-        &app.geo_aliases,
-        &app.probe,
-        labels,
-    );
+    let geo = geo(handle)?.0;
+    let built = launch::build(server, config.expose(), &geo, app, labels, chosen);
     Ok(built.ok().map(|(launch, _notes)| launch))
 }
 
-/// Сохраняет выбранный сервер, не подключаясь: его включат плитка и виджеты.
+/// Сохраняет запуск, не подключаясь: его включат плитка и виджеты.
 pub fn stage<R: Runtime>(
     handle: &PluginHandle<R>,
     server: &str,
     config: &Secret<Value>,
     app: &AppConfig,
     labels: &Labels,
+    chosen: &Chosen,
 ) -> Result<()> {
-    let Some(launch) = build(handle, server, config, app, labels)? else {
+    let Some(launch) = build(handle, server, config, app, labels, chosen)? else {
         return Err(Error::Service("конфиг не годится".into()));
     };
     let launch = launch.expose();
@@ -167,8 +162,9 @@ pub fn connect<R: Runtime>(
     config: &Secret<Value>,
     app: &AppConfig,
     labels: &Labels,
+    chosen: &Chosen,
 ) -> Result<Connect> {
-    let Some(launch) = build(handle, server, config, app, labels)? else {
+    let Some(launch) = build(handle, server, config, app, labels, chosen)? else {
         return Ok(Connect::Refused(RequestError::BadConfig));
     };
     #[derive(Deserialize)]
@@ -277,6 +273,8 @@ pub fn watch<R: Runtime>(handle: &PluginHandle<R>, on_update: impl FnMut(Update)
         lockdown: Option<bool>,
         #[serde(default)]
         split: Option<Split>,
+        #[serde(default)]
+        sites: Option<Split>,
     }
     #[derive(Serialize)]
     struct Args {
@@ -292,7 +290,10 @@ pub fn watch<R: Runtime>(handle: &PluginHandle<R>, on_update: impl FnMut(Update)
                 status: Some(message.status),
                 killed: message.killed,
                 lockdown: message.lockdown,
-                split: message.split,
+                split: Done {
+                    apps: message.split,
+                    sites: message.sites,
+                },
             });
         }
         Ok(())

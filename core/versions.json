@@ -23,9 +23,9 @@
     }
   },
   "build": {
-    "why": "отпечаток firefox — как у Firefox 158–162, в официальном ядре он от 148",
+    "why": "поиск адресов сайтов не застывает на минуту; отпечаток firefox — как у Firefox 158–162, в официальном ядре он от 148",
     "until": "https://github.com/refraction-networking/utls/pull/427",
-    "mark": "cb0b20e-abs",
+    "mark": "cb0b20e-abs2",
     "go": {
       "version": "1.27.5",
       "url": "https://go.dev/dl/go1.27.5.windows-amd64.zip",
@@ -33,12 +33,12 @@
     },
     "mobile": "v0.0.0-20261210021432-8278c22f72ca",
     "sources": {
-      "xray": { "repo": "https://github.com/XTLS/Xray-core", "commit": "cb0b20ee851d7fd68a903756b0c6ae3cd6486349" },
+      "xray": { "repo": "https://github.com/XTLS/Xray-core", "commit": "cb0b20ee851d7fd68a903756b0c6ae3cd6486349", "patch": "patches/xray-doh-stall.patch" },
       "libxray": { "repo": "https://github.com/XTLS/libXray", "commit": "6088b4e52f1e65f3e708c4db1ab9998d23fe2d2e" },
       "utls": { "repo": "https://github.com/refraction-networking/utls", "commit": "a13c59ffe98bb01b2ca14143eb2e887664b1f138", "patch": "patches/utls-firefox-158.patch" }
     },
     "files": { "xray": "bin/windows/xray.exe", "libxray": "bin/android/libXray.aar" },
-    "sha256": "d22b92038308cc0b057f3e3b064f9693dbe06f82a1c705b7c921a5d91d452d94"
+    "sha256": "85d1e80978b9555b1938e79abf6b69d0f7eb1bef2f28146307e223ddc26b67b5"
   },
   "geo": {
     "geoip.dat": {

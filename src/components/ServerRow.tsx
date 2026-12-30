@@ -1,7 +1,7 @@
 // Строка сервера по design/static/*-servers.html и *-home.html: флаг 28×28 или плашка со звездой
 // у «Лучшей локации», название с метками, протокол, задержка серым моноширинным, галочка.
 // ServerRow — пункт списка (radio), ServerLink — строка «СЕРВЕР» на главной (переход к списку).
-import { memo, type KeyboardEventHandler, type MouseEventHandler, type ReactElement } from 'react';
+import { memo, type KeyboardEvent, type KeyboardEventHandler, type MouseEventHandler, type ReactElement } from 'react';
 import { useI18n } from '../i18n';
 import type { Latency } from '../vpn/types';
 import { cx } from './cx';
@@ -10,8 +10,11 @@ import { Icon } from './Icon';
 import { MarkerIcon } from './MarkerIcon';
 
 export interface ServerView {
-  /** «best» — плашка со звездой вместо флага. */
-  kind: 'best' | 'server';
+  /**
+   * best — плашка со звездой вместо флага. direct и main — не серверы, а «Без VPN» и «как на
+   * главной» в выборе локации.
+   */
+  kind: 'best' | 'server' | 'direct' | 'main';
   name: string;
   country: string | null;
   protocol: string | null;
@@ -44,11 +47,13 @@ export function useServerLabel(view: ServerView): string {
   return parts.join(', ');
 }
 
+const LEADS = { best: 'star', server: 'globe', direct: 'shield-off', main: 'shield' } as const;
+
 function Lead({ view }: { view: ServerView }): ReactElement {
-  if (view.kind === 'best' || !view.country)
+  if (!view.country)
     return (
       <span className={cx('abs-server__lead', view.kind === 'best' ? 'is-best' : 'is-empty')} aria-hidden="true">
-        {view.kind === 'best' ? <Icon name="star" size={18} filled /> : <Icon name="globe" size={18} />}
+        <Icon name={LEADS[view.kind]} size={18} filled={view.kind === 'best'} />
       </span>
     );
   return <Flag code={view.country} />;
@@ -74,6 +79,7 @@ export interface ServerRowProps {
   id: string | null;
   view: ServerView;
   selected: boolean;
+  disabled?: boolean;
   tabIndex: number;
   /** Обработчики должны быть постоянными: иначе перерисуются все строки. */
   onChoose: (id: string | null) => void;
@@ -97,6 +103,7 @@ export const ServerRow = memo(ServerRowView, (a, b) => {
   return (
     a.id === b.id &&
     a.selected === b.selected &&
+    a.disabled === b.disabled &&
     a.tabIndex === b.tabIndex &&
     a.onChoose === b.onChoose &&
     a.onKeyDown === b.onKeyDown &&
@@ -104,7 +111,18 @@ export const ServerRow = memo(ServerRowView, (a, b) => {
   );
 });
 
-function ServerRowView({ id, view, selected, tabIndex, onChoose, onKeyDown }: ServerRowProps): ReactElement {
+/** Стрелки двигают фокус по всему списку серверов, Tab попадает только на выбранную строку. */
+export function moveInList(e: KeyboardEvent<HTMLButtonElement>, list: HTMLElement | null) {
+  const rows = Array.from(list?.querySelectorAll<HTMLButtonElement>('[role="radio"]:not(:disabled)') ?? []);
+  const i = rows.indexOf(e.currentTarget);
+  const next =
+    e.key === 'ArrowDown' ? rows[i + 1] : e.key === 'ArrowUp' ? rows[i - 1] : e.key === 'Home' ? rows[0] : e.key === 'End' ? rows[rows.length - 1] : undefined;
+  if (!next) return;
+  e.preventDefault();
+  next.focus();
+}
+
+function ServerRowView({ id, view, selected, disabled, tabIndex, onChoose, onKeyDown }: ServerRowProps): ReactElement {
   const label = useServerLabel(view);
   return (
     <button
@@ -113,6 +131,7 @@ function ServerRowView({ id, view, selected, tabIndex, onChoose, onKeyDown }: Se
       role="radio"
       aria-checked={selected}
       aria-label={label}
+      disabled={disabled}
       tabIndex={tabIndex}
       data-server={id ?? 'best'}
       onClick={() => {

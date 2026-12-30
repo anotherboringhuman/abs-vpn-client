@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "abs-core"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "base64 0.22.1",
  "percent-encoding",
@@ -18,7 +18,7 @@ dependencies = [
 
 [[package]]
 name = "abs-geo"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "abs-core",
  "rustls",
@@ -30,7 +30,7 @@ dependencies = [
 
 [[package]]
 name = "abs-probe"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "abs-core",
  "rustls",
@@ -41,7 +41,7 @@ dependencies = [
 
 [[package]]
 name = "abs-service"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "abs-core",
  "abs-geo",
@@ -58,7 +58,7 @@ dependencies = [
 
 [[package]]
 name = "abs-vpn"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "abs-core",
  "abs-probe",
@@ -3615,7 +3615,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-abs-vpn"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "abs-core",
  "abs-geo",

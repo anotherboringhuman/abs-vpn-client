@@ -35,14 +35,33 @@ fn look(settings: &Settings) -> Option<String> {
 }
 
 /// Сколько приложений выбрано. Каких — не пишем: это дело того, кто ими пользуется.
-fn apps(split: Option<Split>) -> String {
-    match split {
-        None | Some(Split { count: 0, .. }) => "все через VPN".into(),
-        Some(Split { mode, count }) => match mode {
-            Mode::Except => format!("без VPN: {count}"),
-            Mode::Only => format!("через VPN только: {count}"),
-        },
+fn split(split: Option<Split>) -> String {
+    let Some(split) = split.filter(|split| split.count > 0) else {
+        return "все через VPN".into();
+    };
+    let mut text = match split.mode {
+        Mode::Except => format!("без VPN: {}", split.count.saturating_sub(split.placed)),
+        Mode::Only => format!("через VPN только: {}", split.count),
+    };
+    if split.placed > 0 {
+        text.push_str(&format!(", через свою локацию: {}", split.placed));
     }
+    text
+}
+
+/// Что выбрал человек и что из этого стоит у VPN. Названий приложений и сайтов в отчёте нет.
+fn choice(mode: Mode, chosen: usize, placed: usize, real: Option<Option<Split>>) -> String {
+    let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+    let chosen = Split {
+        mode,
+        count: count(chosen),
+        placed: count(placed),
+    };
+    let mut text = format!("выбрано: {}", split(Some(chosen)));
+    if let Some(real) = real {
+        text.push_str(&format!("; у VPN стоит: {}", split(real)));
+    }
+    text
 }
 
 /// Версия ядра из того же файла, по которому его скачивает сборка.
@@ -166,15 +185,20 @@ pub fn text(app: &AppHandle, sub: &Sub, prober: &Prober, vpn: &Vpn) -> Option<St
             ),
         ),
     ];
-    let chosen = Split {
-        mode: settings.apps.mode,
-        count: u32::try_from(settings.apps.chosen().len()).unwrap_or(u32::MAX),
-    };
-    let mut text = format!("выбрано: {}", apps(Some(chosen)));
-    if vpn.state == Some(TunnelState::On) {
-        text.push_str(&format!("; у VPN стоит: {}", apps(vpn.apps)));
-    }
+    let on = vpn.state == Some(TunnelState::On);
+    let (apps, sites) = (settings.apps.choice(), settings.sites.picks());
+    let text = choice(
+        apps.mode,
+        apps.apps.len(),
+        apps.places.len(),
+        on.then_some(vpn.apps),
+    );
     facts.push(("Приложения", text));
+    if !sites.sites.is_empty() {
+        let (count, placed) = (sites.sites.len(), sites.places.len());
+        let text = choice(sites.mode, count, placed, on.then_some(vpn.sites));
+        facts.push(("Сайты", text));
+    }
     if let Some(text) = look(settings) {
         facts.push(("Внешний вид", text));
     }

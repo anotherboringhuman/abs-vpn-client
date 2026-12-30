@@ -18,19 +18,21 @@ import { useSnapshot } from '../vpn/context';
 interface Tab {
   screen: Screen;
   icon: IconName;
-  label: 'nav.home' | 'nav.servers' | 'nav.apps' | 'nav.settings';
+  label: 'nav.home' | 'nav.servers' | 'nav.apps' | 'nav.sites' | 'nav.settings';
 }
 
 const ALL_TABS: readonly Tab[] = [
   { screen: 'home', icon: 'shield', label: 'nav.home' },
   { screen: 'servers', icon: 'globe', label: 'nav.servers' },
   { screen: 'apps', icon: 'apps', label: 'nav.apps' },
+  { screen: 'sites', icon: 'sites', label: 'nav.sites' },
   { screen: 'settings', icon: 'settings', label: 'nav.settings' },
 ];
 
-/** Разделы по порядку. На Android «Приложения» — строка в настройках. Серверы на главной — вкладка не нужна. */
+/** Разделы по порядку. На Android «Приложения» и «Сайты» — строки в настройках. Серверы на главной — вкладка не нужна. */
 export function tabsFor(platform: Platform, serversOnHome = false): readonly Tab[] {
-  return ALL_TABS.filter((tab) => !(tab.screen === 'apps' && platform === 'android') && !(tab.screen === 'servers' && serversOnHome));
+  const hidden = [...(platform === 'android' ? ['apps', 'sites'] : []), ...(serversOnHome ? ['servers'] : [])];
+  return ALL_TABS.filter((tab) => !hidden.includes(tab.screen));
 }
 
 function TabIcon({ icon, size, dot }: { icon: IconName; size: number; dot: boolean }): ReactElement {

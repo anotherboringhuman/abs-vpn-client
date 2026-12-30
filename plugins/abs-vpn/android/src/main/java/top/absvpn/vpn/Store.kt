@@ -16,6 +16,8 @@ internal class Labels(
     /** Вторая строка уведомления, когда выбраны приложения. `null` — запуск от прошлой версии. */
     val except: String?,
     val only: String?,
+    /** То же про выбранные сайты. */
+    val sites: String? = null,
     /** Для виджетов: название сервера, «Подключить», «Не удалось подключиться». `null` — то же самое. */
     val server: String? = null,
     val connect: String? = null,
@@ -32,11 +34,28 @@ internal class Launch(
     /** Сайты проверки: хватает ответа от любого. */
     val probeUrls: List<String>,
     val labels: Labels,
+    /** Тот же сервер без сайтов и локаций, если ядро не примет `config`. `null` — их не выбирали. */
+    val plain: String? = null,
+    /** Сколько приложений со своей локацией и что с сайтами (`{"mode":…,"count":…,"placed":…}`). */
+    val placed: Int = 0,
+    val sites: String? = null,
+    /** Выбор сайтов и локаций: другой — ядро надо запустить заново. */
+    val choice: String = "",
 ) {
-    /** Конфиг для ядра: дескриптор TUN и папка геобаз на своих местах. */
-    fun configFor(tun: String, geoDir: String): String = config
-        .replace(Store.TUN_FD_MARK, "\"$tun\"")
-        .replace(Store.ASSETS_MARK, JSONObject.quote(geoDir))
+    companion object {
+        /** Приложение со своей локацией. Ядро узнаёт его по номеру, а номер известен только здесь. */
+        private val UID_MARK = Regex("\"__ABS_UID_([^\"]+)__\"")
+
+        /** Дескриптор TUN, папка геобаз и номера приложений на своих местах. */
+        fun ready(config: String, tun: String, geoDir: String, uids: Map<String, Int>): String = config
+            .replace(Store.TUN_FD_MARK, "\"$tun\"")
+            .replace(Store.ASSETS_MARK, JSONObject.quote(geoDir))
+            // Приложения нет на телефоне: метка остаётся и ни с чем не совпадёт.
+            .replace(UID_MARK) { mark -> uids[mark.groupValues[1]]?.let { "\"$it\"" } ?: mark.value }
+    }
+
+    /** Приложения со своей локацией. */
+    val placedApps: List<String> by lazy { UID_MARK.findAll(config).map { it.groupValues[1] }.distinct().toList() }
 }
 
 /**
@@ -106,6 +125,10 @@ internal object Store {
             // Второго адреса нет в запуске от прошлой версии.
             probeUrls = listOf(root.getString("probeUrl"), root.optString("probeReserve")).filter { it.isNotEmpty() },
             labels = labels(root),
+            plain = if (root.isNull("plain")) null else current(context, root, "plain"),
+            placed = root.optInt("placed"),
+            sites = root.optJSONObject("sites")?.toString(),
+            choice = root.optString("choice"),
         )
     } catch (e: Exception) {
         null
@@ -124,6 +147,7 @@ internal object Store {
             channel = json.getString("channel"),
             except = json.optString("except").ifEmpty { null },
             only = json.optString("only").ifEmpty { null },
+            sites = json.optString("sites").ifEmpty { null },
             server = json.optString("server").ifEmpty { null },
             connect = json.optString("connect").ifEmpty { null },
             failed = json.optString("failed").ifEmpty { null },
@@ -145,8 +169,8 @@ internal object Store {
      * После обновления VPN поднимается раньше, чем человек откроет приложение, а на диске ещё конфиг
      * прошлой версии. Новое ядро может не понять его, поэтому сначала приводим к нынешнему виду.
      */
-    private fun current(context: Context, root: JSONObject): String {
-        val config = root.getString("config")
+    private fun current(context: Context, root: JSONObject, key: String = "config"): String {
+        val config = root.getString(key)
         val own = context.packageManager.getPackageInfo(context.packageName, 0).versionName
         if (root.optString("app") == own) return config
         return try {
@@ -169,6 +193,7 @@ internal object Store {
             .putString("label_channel", labels.channel)
             .putString("label_except", labels.except)
             .putString("label_only", labels.only)
+            .putString("label_sites", labels.sites)
             .putString("label_server", labels.server)
             .putString("label_connect", labels.connect)
             .putString("label_failed", labels.failed)
@@ -186,6 +211,7 @@ internal object Store {
             channel = prefs.getString("label_channel", null) ?: return null,
             except = prefs.getString("label_except", null),
             only = prefs.getString("label_only", null),
+            sites = prefs.getString("label_sites", null),
             server = prefs.getString("label_server", null),
             connect = prefs.getString("label_connect", null),
             failed = prefs.getString("label_failed", null),

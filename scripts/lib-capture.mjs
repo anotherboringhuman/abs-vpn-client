@@ -32,14 +32,19 @@ export function isLocal(ip) {
 
 const NAMES = { 1: 'ICMP', 6: 'TCP', 17: 'UDP', 58: 'ICMPv6' };
 
-/** Что это за пакет TCP. `total` — длина пакета IP, 0 бывает у больших данных. */
+/** Что это за пакет TCP. `total` — длина пакета IP, 0 бывает у больших данных. «Отказ» (RST) — пустой. */
 function tcpKind(data, offset, total) {
   if (data.length < offset + 14) return null;
   const flags = data[offset + 13];
   const [fin, syn, rst, ack] = [1, 2, 4, 16].map((bit) => (flags & bit) !== 0);
   if (syn && !ack) return 'новое соединение';
   if (total === 0 || total > offset + (data[offset + 12] >> 4) * 4) return 'данные';
-  return fin || rst ? 'закрытие' : 'подтверждение';
+  return rst ? 'отказ' : fin ? 'закрытие' : 'подтверждение';
+}
+
+/** Сколько в пакете TCP данных. `null` — неизвестно. */
+function tcpSize(data, offset, total) {
+  return data.length < offset + 13 || !total ? null : Math.max(0, total - offset - (data[offset + 12] >> 4) * 4);
 }
 
 function parseIp(data) {
@@ -73,6 +78,7 @@ function parseIp(data) {
     port: ports ? data.readUInt16BE(offset + 2) : null,
     type: protocol === 58 && data.length > offset ? data[offset] : null,
     kind: protocol === 6 ? tcpKind(data, offset, total) : null,
+    size: protocol === 6 ? tcpSize(data, offset, total) : null,
   };
 }
 
@@ -142,14 +148,14 @@ export function openings(packets) {
  * Из `found` — последние пакеты соединений ядра, которые Windows закрывает вместе с ним. Список его
  * портов снимают чуть раньше, и только что открытых соединений в нём нет.
  *
- * Это только пустые пакеты (закрытие и подтверждение) соединений, которые открыты на глазах
+ * Это только пустые пакеты (закрытие, отказ и подтверждение) соединений, которые открыты на глазах
  * у записи, пока VPN работал с Kill Switch, а ядро было живо (`since`–`until`): тогда выйти мимо VPN
  * могли только ядро и служба. Данные, новые соединения и всё, что открыто до VPN или после гибели
  * ядра, сюда не попадает: это утечка.
  */
 export function lastWords(packets, found, since, until) {
   const opened = openings(packets);
-  return found.filter((p) => ['закрытие', 'подтверждение'].includes(p.kind) && opened(p) !== null && opened(p) >= since && opened(p) < until);
+  return found.filter((p) => ['закрытие', 'отказ', 'подтверждение'].includes(p.kind) && opened(p) !== null && opened(p) >= since && opened(p) < until);
 }
 
 /** «TCP 443 × 3, UDP 53 × 1»: для отчёта, без адресов. `more` добавляет подробности о пакете. */
@@ -191,4 +197,16 @@ export function startCapture() {
       }
     },
   };
+}
+
+/**
+ * Из `found` — отказы, которыми сама Windows отвечает серверу, когда он пишет в соединение, которого
+ * уже нет. В них нет данных, и ни одна программа их не отправляла. Засчитываем, только если пакет
+ * сервера пришёл не раньше секунды до отказа.
+ */
+export function refusals(packets, found) {
+  const back = (p) => `${p.dst} ${p.port} ${p.src} ${p.from}`;
+  const asked = new Map();
+  for (const p of packets) if (p.protocol === 'TCP') asked.set(flow(p), [...(asked.get(flow(p)) ?? []), p.time]);
+  return found.filter((p) => p.kind === 'отказ' && (asked.get(back(p)) ?? []).some((time) => time <= p.time && time >= p.time - 1000));
 }

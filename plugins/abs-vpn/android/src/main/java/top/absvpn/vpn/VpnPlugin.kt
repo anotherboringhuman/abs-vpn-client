@@ -445,9 +445,13 @@ internal class TunnelLink(private val context: Context) {
                 val data = message.data
                 val lockdown = if (data.containsKey(AbsVpnService.KEY_LOCKDOWN)) data.getBoolean(AbsVpnService.KEY_LOCKDOWN) else null
                 val split = data.getString(AbsVpnService.KEY_SPLIT_MODE)?.let { mode ->
-                    JSObject().put("mode", mode).put("count", data.getInt(AbsVpnService.KEY_SPLIT_COUNT))
+                    JSObject()
+                        .put("mode", mode)
+                        .put("count", data.getInt(AbsVpnService.KEY_SPLIT_COUNT))
+                        .put("placed", data.getInt(AbsVpnService.KEY_SPLIT_PLACED))
                 }
-                deliver(status, data.getBoolean(AbsVpnService.KEY_KILLED), lockdown, split)
+                val sites = data.getString(AbsVpnService.KEY_SITES)?.let { JSObject(it) }
+                deliver(status, data.getBoolean(AbsVpnService.KEY_KILLED), lockdown, split, sites)
             }
         }
         true
@@ -471,7 +475,7 @@ internal class TunnelLink(private val context: Context) {
         // она поднимет VPN и пришлёт своё состояние.
         override fun onServiceDisconnected(name: ComponentName) {
             service = null
-            deliver(Status().toJson(), false, null, null)
+            deliver(Status().toJson(), false, null, null, null)
             context.unbindService(this)
             bind()
         }
@@ -515,13 +519,14 @@ internal class TunnelLink(private val context: Context) {
         }
     }
 
-    private fun deliver(status: String, killed: Boolean, lockdown: Boolean?, split: JSObject?) {
+    private fun deliver(status: String, killed: Boolean, lockdown: Boolean?, split: JSObject?, sites: JSObject?) {
         try {
             val update = JSObject()
             update.put("status", JSObject(status))
             update.put("killed", killed)
             if (lockdown != null) update.put("lockdown", lockdown)
             if (split != null) update.put("split", split)
+            if (sites != null) update.put("sites", sites)
             channel?.send(update)
         } catch (e: Exception) {
             return

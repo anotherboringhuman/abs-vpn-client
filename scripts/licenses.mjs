@@ -161,14 +161,17 @@ if (process.argv[2] === 'check') {
   add('Xray-core', 'MPL-2.0', file('core', 'bin', 'windows', 'LICENSE-Xray.txt'));
   add('Wintun', 'Wintun', file('core', 'bin', 'windows', 'LICENSE-Wintun.txt'));
   add('flag-icons', 'MIT', file('assets', 'flags', 'LICENSE.txt'));
-  const [libxray, geosite, onest, mono, go] = await Promise.all([
+  const [libxray, geosite, onest, mono, go, domains, icons] = await Promise.all([
     'https://raw.githubusercontent.com/XTLS/libXray/main/LICENSE',
     'https://raw.githubusercontent.com/anotherboringhuman/roscomvpn-geosite/HEAD/LICENSE',
     'https://raw.githubusercontent.com/google/fonts/main/ofl/onest/OFL.txt',
     'https://raw.githubusercontent.com/JetBrains/JetBrainsMono/master/OFL.txt',
     'https://raw.githubusercontent.com/golang/go/master/LICENSE',
+    'https://raw.githubusercontent.com/v2fly/domain-list-community/master/LICENSE',
+    'https://raw.githubusercontent.com/simple-icons/simple-icons/develop/LICENSE.md',
   ].map(text));
-  for (const [name, t] of [['libXray', libxray], ['roscomvpn-geosite', geosite], ['Onest', onest], ['JetBrains Mono', mono], ['Go', go]]) add(name, kindOf(t), t);
+  for (const [name, t] of [['libXray', libxray], ['roscomvpn-geosite', geosite], ['Onest', onest], ['JetBrains Mono', mono], ['Go', go], ['domain-list-community', domains]]) add(name, kindOf(t), t);
+  add('Simple Icons', 'CC0-1.0', icons);
   // Файла лицензии в хранилище нет: MIT назвал сам автор (docs/core.md). Текст — общий для группы.
   add('roscomvpn-geoip', 'MIT', '');
   for (const lib of [...crates(), ...packages()]) addAll(lib, readDir(lib.dir));

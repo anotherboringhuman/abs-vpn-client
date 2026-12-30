@@ -8,9 +8,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use abs_core::AppConfig;
-use abs_core::apps::{Apps, Choice, Split};
+use abs_core::apps::{Apps, Choice, Chosen, Done, Mode, Split};
 use abs_core::ipc::RequestError;
+use abs_core::places::MAX_PLACES;
 use abs_core::prepare::Platform;
+use abs_core::sites::Sites;
 use abs_core::state::{Status, TunnelError, TunnelState};
 use abs_core::subscription::BEST_ID;
 use serde::{Deserialize, Serialize};
@@ -89,8 +91,10 @@ pub struct Settings {
     /// Что не показывать в списке серверов: `best`, `lte` и id секций (`src/state/servers.ts`).
     pub hidden_servers: Vec<String>,
     pub language: Language,
-    /// Какие приложения идут через VPN. Пока только Android.
+    /// Какие приложения идут через VPN.
     pub apps: Apps,
+    /// Какие сайты идут через VPN.
+    pub sites: Sites,
 }
 
 impl Default for Settings {
@@ -108,6 +112,7 @@ impl Default for Settings {
             hidden_servers: Vec::new(),
             language: Language::System,
             apps: Apps::default(),
+            sites: Sites::default(),
         }
     }
 }
@@ -126,6 +131,7 @@ pub struct SettingsPatch {
     hidden_servers: Option<Vec<String>>,
     language: Option<Language>,
     apps: Option<Apps>,
+    sites: Option<Sites>,
 }
 
 /// Файл `preferences.json`.
@@ -200,6 +206,8 @@ pub struct Connection {
     /// Какие приложения идут мимо VPN или только через него: то, что стоит на туннеле, а не то,
     /// что выбрано в настройках. `None` — через VPN идут все или он выключен.
     pub apps: Option<Split>,
+    /// То же о сайтах.
+    pub sites: Option<Split>,
 }
 
 /// Что видит интерфейс: часть `Snapshot` из `src/vpn/types.ts`.
@@ -230,7 +238,7 @@ pub enum Command {
     AutoConnect,
     /// Android: сохранить выбранный сервер для плитки и виджетов, не подключаясь.
     Stage,
-    /// Рассказать службе про Kill Switch и выбор приложений: она только что запустилась
+    /// Рассказать службе про Kill Switch, выбор приложений и сайтов: она только что запустилась
     /// и настроек не знает.
     SyncService,
     /// «Войти в сеть»: приостановить VPN и открыть страницу входа.
@@ -269,8 +277,9 @@ pub struct Facts {
     /// Название и id выбранной локации.
     pub server: String,
     pub settings: Settings,
-    /// Какие приложения идут через VPN на самом деле. `None` — все или VPN выключен.
+    /// Какие приложения и сайты идут через VPN на самом деле. Пусто — все или VPN выключен.
     pub apps: Option<Split>,
+    pub sites: Option<Split>,
 }
 
 #[derive(Default)]
@@ -293,11 +302,15 @@ struct State {
     guarded: bool,
     /// Сколько раз служба пропадала: отличает одну пропажу от другой.
     losses: u32,
+    /// Windows: человек нажал «Подключить», а службы нет. Ждём её и на экране подключаемся.
+    /// Число отличает одно ожидание от другого.
+    awaiting: Option<u64>,
+    awaits: u64,
     /// Android: система останавливала VPN. Показываем просьбу про батарею, пока человек
     /// не ответит на неё или не выключит VPN.
     battery_hint: bool,
-    /// Выбор приложений, который стоит на туннеле.
-    split: Option<Split>,
+    /// Выбор приложений и сайтов, который стоит на туннеле.
+    split: Done,
 }
 
 pub struct Vpn {
@@ -319,6 +332,7 @@ fn connection(state: &State) -> Connection {
         Some(TunnelState::On) => "on",
         // Переподключение для человека выглядит как подключение, таймер идёт дальше.
         Some(TunnelState::Connecting | TunnelState::Reconnecting) => "connecting",
+        None if state.awaiting.is_some() => "connecting",
         Some(TunnelState::Off) | None => "off",
     };
     // Закрытый интернет важнее причины, по которой он закрыт: кнопка, которая его возвращает,
@@ -339,7 +353,8 @@ fn connection(state: &State) -> Connection {
         since: status.and_then(|s| s.since),
         error,
         reason: cause.filter(|_| error == Some(ErrorCode::Blocked) && view == "off"),
-        apps: state.split.filter(|_| view != "off"),
+        apps: state.split.apps.filter(|_| view != "off"),
+        sites: state.split.sites.filter(|_| view != "off"),
     }
 }
 
@@ -350,6 +365,8 @@ struct Next {
     sync: bool,
     /// Подключиться самим.
     connect: bool,
+    /// Этого подключения человек ждёт у экрана: он нажал кнопку, пока службы не было.
+    human: bool,
     /// Служба пропала, а интернет закрыт её правилами: проверить, вернулась ли.
     lost: bool,
 }
@@ -373,6 +390,7 @@ fn observe(state: &mut State, status: Option<Status>) -> Next {
         || state.store.settings.kill_switch
             && matches!(status.state, TunnelState::On | TunnelState::Reconnecting);
     let first = !std::mem::replace(&mut state.auto_done, true);
+    let awaited = state.awaiting.take().is_some();
     let idle = status.state == TunnelState::Off && status.error.is_none();
     match status.state {
         TunnelState::Off => {
@@ -391,8 +409,8 @@ fn observe(state: &mut State, status: Option<Status>) -> Next {
         }
     }
     let resume = !first && back && state.want && state.resumes < MAX_RESUMES;
-    let connect =
-        idle && (resume || (first && (state.store.settings.auto_connect || state.resume)));
+    let connect = idle
+        && (awaited || resume || (first && (state.store.settings.auto_connect || state.resume)));
     if connect && resume {
         state.resumes += 1;
     }
@@ -400,6 +418,7 @@ fn observe(state: &mut State, status: Option<Status>) -> Next {
     Next {
         sync: back,
         connect,
+        human: awaited,
         lost: false,
     }
 }
@@ -425,6 +444,7 @@ fn load(file: std::io::Result<Vec<u8>>) -> Store {
     {
         // Служба Windows не примет список, в котором есть лишнее.
         store.settings.apps = store.settings.apps.clean(PLATFORM);
+        store.settings.sites = store.settings.sites.clean();
         return store;
     }
     // Не подошло одно поле (файл от другой версии) — саму настройку ещё видно.
@@ -538,6 +558,7 @@ impl Vpn {
             server,
             settings: state.store.settings.clone(),
             apps: shown.apps,
+            sites: shown.sites,
         }
     }
 
@@ -573,7 +594,11 @@ impl Vpn {
             let state = self.state();
             let status = state.status.as_ref();
             (
-                status.map_or(TunnelState::Off, |s| s.state),
+                match status {
+                    Some(status) => status.state,
+                    None if state.awaiting.is_some() => TunnelState::Connecting,
+                    None => TunnelState::Off,
+                },
                 connection(&state).error,
                 status.and_then(|s| s.server.clone()),
             )
@@ -602,6 +627,14 @@ impl Vpn {
     /// Надписи для уведомления, плитки и виджетов Android: те же тексты, что в трее.
     fn labels(&self, id: &str) -> Labels {
         let lang = self.lang();
+        let sites = self.state().store.settings.sites.picks();
+        let sites = match sites.mode {
+            _ if sites.sites.is_empty() => None,
+            Mode::Only => Some("android.sites.only"),
+            // Все отмеченные сайты идут через свои локации: без VPN нет ни одного.
+            Mode::Except if sites.places.len() == sites.sites.len() => None,
+            Mode::Except => Some("android.sites.except"),
+        };
         let on = i18n::text(lang, "tray.on");
         let server = self.server_title(id, lang);
         Labels {
@@ -618,6 +651,7 @@ impl Vpn {
             channel: i18n::text(lang, "android.channel"),
             except: i18n::text(lang, "android.except"),
             only: i18n::text(lang, "android.only"),
+            sites: sites.map(|key| i18n::text(lang, key)).unwrap_or_default(),
         }
     }
 
@@ -667,7 +701,7 @@ impl Vpn {
                 }
                 // Android помнит выбор сам.
                 if cfg!(windows)
-                    && let Err(e) = self.app.abs_vpn().tunnel_apps(&settings.apps.choice())
+                    && let Err(e) = self.app.abs_vpn().tunnel_apps(&self.chosen())
                 {
                     log::write(&format!(
                         "выбор приложений: служба не приняла настройку: {e}"
@@ -788,6 +822,10 @@ impl Vpn {
         };
         self.state().local_error = None;
         log::write(&format!("подключение: сервер {id}"));
+        if cfg!(windows) && self.state().status.is_none() {
+            self.await_service();
+            return;
+        }
         let kill_switch = self.state().store.settings.kill_switch;
         if let Err(e) = self.app.abs_vpn().tunnel_kill_switch(kill_switch) {
             log::write(&format!("Kill Switch: служба не приняла настройку: {e}"));
@@ -798,15 +836,15 @@ impl Vpn {
                 return;
             }
         }
-        let choice = self.state().store.settings.apps.choice();
-        if !self.apply_apps(&choice) {
+        let chosen = self.chosen();
+        if !self.apply_choice(&chosen) {
             return;
         }
         let labels = self.labels(&id);
-        let started = self
-            .app
-            .abs_vpn()
-            .tunnel_connect(&id, config, &self.config, &labels, who);
+        let started =
+            self.app
+                .abs_vpn()
+                .tunnel_connect(&id, config, &self.config, &labels, &chosen, who);
         let error = match started {
             Ok(Connect::Started) => None,
             Ok(Connect::Refused(RequestError::BadConfig | RequestError::BadServer)) => {
@@ -831,9 +869,44 @@ impl Vpn {
         self.changed();
     }
 
+    /// Windows: службы нет. Раньше приложение сразу советовало перезагрузить компьютер, хотя
+    /// упавшую службу Windows поднимает сама за несколько секунд, а остановленную можно запустить.
+    /// Вернётся — `observe` подключится сам.
+    fn await_service(&self) {
+        let ticket = {
+            let mut state = self.state();
+            state.awaits += 1;
+            state.awaiting = Some(state.awaits);
+            state.awaits
+        };
+        self.changed();
+        match self.app.abs_vpn().start_service() {
+            Ok(true) => log::write("служба была остановлена: запускаем её"),
+            Ok(false) => log::write("служба не отвечает: ждём её"),
+            Err(e) => log::write(&format!("служба не запустилась: {e}")),
+        }
+        let app = self.app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(SERVICE_RETURNS);
+            let Some(vpn) = app.try_state::<Arc<Self>>() else {
+                return;
+            };
+            let mut state = vpn.state();
+            if state.awaiting != Some(ticket) {
+                return;
+            }
+            state.awaiting = None;
+            state.local_error = Some(ErrorCode::Service);
+            drop(state);
+            log::write("служба так и не ответила");
+            vpn.changed();
+        });
+    }
+
     fn disconnect(&self) {
         {
             let mut state = self.state();
+            state.awaiting = None;
             state.want = false;
             state.local_error = None;
             state.battery_hint = false;
@@ -871,28 +944,83 @@ impl Vpn {
         }
     }
 
-    /// Android: плитка и виджеты включают VPN без приложения, из сохранённого запуска. VPN выключен,
-    /// а сервер, язык или подписка поменялись — сохраняем заново, иначе включился бы прошлый сервер.
+    /// Поменялись сервер, язык или подписка. VPN с ними ещё не работает, но следующий запуск ядра
+    /// должен взять свежее.
+    ///
+    /// Android: плитка, виджеты и сама система включают VPN без приложения, из сохранённого
+    /// запуска, поэтому сохраняем его заново. Windows: служба держит элементы подписки для своих
+    /// локаций, главный она получит при подключении. Связь ни там, ни там не прерывается.
     fn stage(&self) {
-        if !cfg!(target_os = "android")
-            || connection(&self.state()).state != "off"
-            // Подготовка читает геобазы целиком: дождёмся новой подписки и сделаем один раз.
-            || self.sub.refreshing()
-        {
+        // Подготовка читает геобазы целиком: дождёмся новой подписки и сделаем один раз.
+        if self.sub.refreshing() {
             return;
         }
-        let id = self.selected().unwrap_or_else(|| BEST_ID.to_string());
-        let Some(config) = self.sub.server_config(&id) else {
-            return;
+        let chosen = self.chosen();
+        if cfg!(target_os = "android") {
+            let id = self.staged_id();
+            // Сервер, с которым работает VPN, из подписки пропал: прежний запуск ещё пригодится.
+            if self.sub.has_config(&id) {
+                self.stage_as(&id, &chosen);
+            }
+        } else if !chosen.choice.servers().is_empty()
+            && self.state().status.is_some()
+            && let Err(e) = self.app.abs_vpn().tunnel_apps(&chosen)
+        {
+            log::write(&format!("новые серверы локаций служба не приняла: {e}"));
+        }
+    }
+
+    /// Чей запуск сохранять: сервера, с которым VPN работает, а если он выключен — выбранного.
+    fn staged_id(&self) -> String {
+        let active = {
+            let state = self.state();
+            let on = connection(&state).state != "off";
+            let status = state.status.as_ref().filter(|_| on);
+            status.and_then(|status| status.server.clone())
         };
-        let labels = self.labels(&id);
+        let selected = || self.selected().unwrap_or_else(|| BEST_ID.to_string());
+        active.unwrap_or_else(selected)
+    }
+
+    /// Android: сохраняет запуск с этим сервером. `false` — не вышло.
+    fn stage_as(&self, id: &str, chosen: &Chosen) -> bool {
+        let Some(config) = self.sub.server_config(id) else {
+            return false;
+        };
+        let labels = self.labels(id);
         let saved = self
             .app
             .abs_vpn()
-            .tunnel_stage(&id, &config, &self.config, &labels);
-        if let Err(e) = saved {
-            log::write(&format!("сервер для плитки и виджетов не сохранился: {e}"));
+            .tunnel_stage(id, &config, &self.config, &labels, chosen);
+        saved
+            .inspect_err(|e| {
+                log::write(&format!("сервер для плитки и виджетов не сохранился: {e}"));
+            })
+            .is_ok()
+    }
+
+    /// Выбор приложений и сайтов вместе с элементами подписки для их локаций.
+    fn chosen(&self) -> Chosen {
+        let choice = {
+            let state = self.state();
+            let settings = &state.store.settings;
+            Choice {
+                sites: settings.sites.picks(),
+                ..settings.apps.choice()
+            }
+        };
+        let ids = choice.servers();
+        if !ids.is_empty() {
+            self.sub.ensure_loaded();
         }
+        // Лишнее — как пропавшее из подписки: идёт через главный сервер. Те же восемь, по алфавиту,
+        // берёт интерфейс (`livePlaces` в src/state/choice.ts) и об остальных говорит.
+        let servers = ids
+            .into_iter()
+            .filter_map(|id| Some((id.to_string(), self.sub.server_config(id)?)))
+            .take(MAX_PLACES)
+            .collect();
+        Chosen { choice, servers }
     }
 
     /// Android: предложить поставить виджет на рабочий стол.
@@ -903,7 +1031,11 @@ impl Vpn {
     fn update_settings(&self, patch: SettingsPatch) {
         let (kill_switch, startup) = (patch.kill_switch, patch.launch_at_startup);
         let language = patch.language.is_some();
-        let mut old_apps = None;
+        let old = {
+            let settings = &self.state().store.settings;
+            (settings.apps.clone(), settings.sites.clone())
+        };
+        let choice = patch.apps.is_some() || patch.sites.is_some();
         {
             let mut state = self.state();
             let settings = &mut state.store.settings;
@@ -938,7 +1070,10 @@ impl Vpn {
                 settings.language = v;
             }
             if let Some(v) = patch.apps {
-                old_apps = Some(std::mem::replace(&mut settings.apps, v.clean(PLATFORM)));
+                settings.apps = v.clean(PLATFORM);
+            }
+            if let Some(v) = patch.sites {
+                settings.sites = v.clean();
             }
             self.save(&state.store);
         }
@@ -946,19 +1081,23 @@ impl Vpn {
         if language {
             self.stage();
         }
-        if let Some(old) = old_apps
-            // Служба Windows не отвечает: выбор она получит, когда вернётся.
-            && !(cfg!(windows) && self.state().status.is_none())
-        {
+        // Служба Windows не отвечает: выбор она получит, когда вернётся.
+        if choice && !(cfg!(windows) && self.state().status.is_none()) {
             // Прежний выбор тоже отдаём: служба сверит его с туннелем. Приложение могли поставить
             // заново, а совпало — она ничего не делает.
-            let choice = self.state().store.settings.apps.choice();
-            if !self.apply_apps(&choice) {
+            let chosen = self.chosen();
+            let moved = {
+                let now = (&chosen.choice.places, &chosen.choice.sites);
+                now != (&old.0.choice().places, &old.1.picks())
+            };
+            if !(self.stage_choice(&chosen, moved) && self.apply_choice(&chosen)) {
                 // Экран не должен обещать того, чего нет.
                 let mut state = self.state();
-                state.store.settings.apps = old;
+                (state.store.settings.apps, state.store.settings.sites) = old;
                 self.save(&state.store);
                 drop(state);
+                // Иначе плитка включила бы VPN с выбором, который отменён.
+                self.stage_choice(&self.chosen(), moved);
                 self.changed();
             }
         }
@@ -989,13 +1128,26 @@ impl Vpn {
         }
     }
 
-    /// Отдаёт выбор приложений туннелю. `false` — не записался: тогда туннель живёт с прошлым, и
-    /// приложение, которому нужен VPN, пошло бы мимо. Человек должен об этом узнать.
-    fn apply_apps(&self, choice: &Choice) -> bool {
-        let Err(e) = self.app.abs_vpn().tunnel_apps(choice) else {
+    /// Android: сайты и локации — часть сохранённого запуска, и работающий VPN берёт их оттуда.
+    /// `moved` — они изменились: ради одних приложений запуск не трогаем.
+    fn stage_choice(&self, chosen: &Chosen, moved: bool) -> bool {
+        if !cfg!(target_os = "android") || !moved {
+            return true;
+        }
+        self.sub.ensure_loaded();
+        let id = self.staged_id();
+        // Серверов ещё нет или этот пропал из подписки: выбор подействует со следующего включения,
+        // а запуск сохранит `stage`, когда придёт подписка.
+        !self.sub.has_config(&id) || self.stage_as(&id, chosen)
+    }
+
+    /// Отдаёт выбор приложений и сайтов туннелю. `false` — не записался: тогда туннель живёт
+    /// с прошлым, и то, чему нужен VPN, пошло бы мимо. Человек должен об этом узнать.
+    fn apply_choice(&self, chosen: &Chosen) -> bool {
+        let Err(e) = self.app.abs_vpn().tunnel_apps(chosen) else {
             return true;
         };
-        log::write(&format!("выбор приложений не сохранился: {e}"));
+        log::write(&format!("выбор приложений и сайтов не сохранился: {e}"));
         self.state().local_error = Some(ErrorCode::Service);
         self.changed();
         false
@@ -1087,7 +1239,11 @@ impl Vpn {
             self.send(Command::SyncService);
         }
         if next.connect {
-            self.send(Command::AutoConnect);
+            self.send(if next.human {
+                Command::Connect
+            } else {
+                Command::AutoConnect
+            });
         }
     }
 
@@ -1128,7 +1284,6 @@ impl Vpn {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use abs_core::apps::Mode;
 
     fn status(state: TunnelState, error: Option<TunnelError>) -> Status {
         Status {
@@ -1138,6 +1293,7 @@ mod tests {
             error,
             blocked: false,
             split: None,
+            sites: None,
             revision: 1,
         }
     }
@@ -1192,6 +1348,28 @@ mod tests {
         assert!(!observe(&mut state, None).lost);
     }
 
+    /// Нажали «Подключить», а служба как раз перезапускается: ждём её, а не пугаем перезагрузкой.
+    #[test]
+    fn a_missing_service_is_awaited() {
+        let mut state = State::default();
+        observe(&mut state, Some(status(TunnelState::Off, None)));
+        observe(&mut state, None);
+        assert_eq!(connection(&state).state, "off");
+        state.awaiting = Some(1);
+        assert_eq!(connection(&state).state, "connecting");
+        assert!(observe(&mut state, None) == Next::default());
+        let next = observe(&mut state, Some(status(TunnelState::Off, None)));
+        assert!(next.connect && next.human);
+        assert_eq!(state.awaiting, None);
+        // Второй раз сам не подключается.
+        observe(&mut state, None);
+        assert!(!observe(&mut state, Some(status(TunnelState::Off, None))).connect);
+        // Служба вернулась, а VPN уже включается: второй команды не нужно.
+        observe(&mut state, None);
+        state.awaiting = Some(2);
+        assert!(!observe(&mut state, Some(status(TunnelState::Connecting, None))).connect);
+    }
+
     #[test]
     fn closed_internet_is_always_on_screen() {
         let mut state = State::default();
@@ -1230,6 +1408,7 @@ mod tests {
         let next = |sync, connect| Next {
             sync,
             connect,
+            human: false,
             lost: false,
         };
         let mut state = State::default();
@@ -1269,14 +1448,19 @@ mod tests {
         let split = Split {
             mode: Mode::Only,
             count: 3,
+            placed: 1,
         };
         let mut state = State {
-            split: Some(split),
+            split: Done {
+                apps: Some(split),
+                sites: Some(split),
+            },
             ..State::default()
         };
         assert_eq!(connection(&state).apps, None);
         state.status = Some(status(TunnelState::On, None));
         assert_eq!(connection(&state).apps, Some(split));
+        assert_eq!(connection(&state).sites, Some(split));
         state.status = Some(status(TunnelState::Off, None));
         assert_eq!(connection(&state).apps, None);
     }

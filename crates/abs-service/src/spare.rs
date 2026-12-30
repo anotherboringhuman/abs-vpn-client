@@ -892,7 +892,7 @@ mod tests {
     fn core(door: &Door, address: &str, dns: &serde_json::Value) -> (crate::core::Xray, u16) {
         use abs_core::apps::{Choice, Mode};
         use abs_core::geo::GeoBases;
-        use abs_core::prepare::{TUN_TAG, prepare_with_inbound};
+        use abs_core::prepare::{Platform, TUN_TAG, prepare_with_inbound};
         use abs_core::split::{Here, apply};
         use serde_json::json;
 
@@ -919,8 +919,9 @@ mod tests {
             home: r"C:\Program Files\ABS VPN\",
             packages: &[],
             spare: Some(&door.spare()),
+            ..Here::bare(Platform::Windows)
         };
-        assert!(matches!(apply(&mut config, &choice, &here), Ok(Some(_))));
+        assert!(apply(&mut config, &choice, &here).is_ok_and(|done| done.apps.is_some()));
         let paths = crate::core::Paths::workspace();
         match crate::core::spawn(&paths, &Secret::new(config.to_string())) {
             Ok(core) => (core, entry),

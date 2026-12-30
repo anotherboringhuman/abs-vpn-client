@@ -168,6 +168,19 @@ pub enum ConfigError {
 }
 
 impl AppConfig {
+    /// Сайты, на которые ходит само приложение: проверка связи и подписка. Через VPN они идут
+    /// всегда, что бы человек ни выбрал в «Сайтах».
+    pub fn own_hosts(&self) -> Vec<String> {
+        let probes = [&self.probe.url, &self.probe.reserve_url];
+        let hosts = probes.into_iter().filter_map(|url| {
+            let url = url::Url::parse(url).ok()?;
+            url.host_str().map(str::to_string)
+        });
+        hosts
+            .chain(self.subscription_hosts.iter().cloned())
+            .collect()
+    }
+
     /// Разбирает текст `config/app.json` и проверяет обязательные поля.
     pub fn parse(text: &str) -> Result<Self, ConfigError> {
         let config: Self = serde_json::from_str(text)?;

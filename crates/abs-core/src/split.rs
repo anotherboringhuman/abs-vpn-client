@@ -1,6 +1,7 @@
-//! Windows: выбор программ (`apps`) становится правилами ядра. `docs/core.md`, «Приложения».
+//! Выбор приложений (`apps`) и сайтов (`sites`) становится правилами ядра. `docs/core.md`,
+//! «Приложения», «Сайты» и «Свои локации».
 //!
-//! Работает поверх готового конфига (`prepare`), правил владельца для сайтов не касается:
+//! Работает поверх готового конфига (`prepare`), правил владельца не меняет:
 //!
 //! ```text
 //! вход abs-tun ─┬ DNS ────────────────→ abs-spare → служба ─┬ VPN работает: обратно к нам,
@@ -8,20 +9,30 @@
 //!               │                                          └ VPN молчит: напрямую, шифрованно
 //!               ├ DNS на `SPARE_DNS` ──→ раздел dns из подписки, как и без выбора
 //!               ├ программа без VPN ──→ abs-direct, прямо в настоящую сеть
-//!               └ остальное ──────────→ abs-apps → правила владельца
+//!               ├ программа со своей
+//!               │ локацией ───────────→ abs-place-N → правила владельца для этой локации
+//!               └ остальное ──────────→ abs-apps → блокировки → выбранные сайты → правила владельца
 //! ```
+//!
+//! На Android программы мимо VPN не пускает сюда сама система, запасного DNS нет, а программу ядро
+//! узнаёт по номеру (UID): его подставляет процесс `:vpn` вместо метки [`uid_mark`].
 //!
 //! Два адреса DNS у адаптера не годятся: Windows спрашивает оба с одного порта, а ядро выбирает
 //! дорогу по первому пакету с этого порта. Поэтому запасной DNS решает не Windows, а служба.
 //!
 //! Программу по соединению узнаёт само ядро (условие `process`). Не узнало — соединение идёт
-//! через VPN: ошибка никогда не выпускает трафик наружу.
+//! через VPN: ошибка никогда не выпускает трафик наружу. Если выбраны и сайты, а у какой-то
+//! программы своя локация, то неузнанное идёт мимо выбора сайтов ([`stray`]).
+
+use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
 use crate::Secret;
-use crate::apps::{Choice, Mode, Split, valid_program};
-use crate::prepare::{DNS_OUTBOUND_TAG, TUN_TAG, WINDOWS_TUN_DNS};
+use crate::apps::{Choice, Done, Mode, Split, valid_program};
+use crate::places::{self, OWN_ENTRY, Place};
+use crate::prepare::{ANDROID_BLOCK_TAG, DNS_OUTBOUND_TAG, Platform, TUN_TAG, WINDOWS_TUN_DNS};
+use crate::sites::{self, Goal, Roads, layers};
 
 /// Прямой выход для программ без VPN.
 pub const DIRECT_TAG: &str = "abs-direct";
@@ -46,14 +57,47 @@ pub struct Spare {
     pub password: Secret<String>,
 }
 
-/// Что служба знает об этом компьютере.
+/// Что известно об этом устройстве и о подключении.
 #[derive(Debug, Clone, Copy)]
 pub struct Here<'a> {
-    /// Папка самого приложения: оно всегда идёт через VPN.
+    pub platform: Platform,
+    /// Windows: папка самого приложения, оно всегда идёт через VPN.
     pub home: &'a str,
     pub packages: &'a [Package],
     pub spare: Option<&'a Spare>,
+    /// id главного сервера.
+    pub server: &'a str,
+    /// Подготовленные конфиги своих локаций по id сервера.
+    pub places: &'a BTreeMap<String, Value>,
+    /// Сайты самого приложения (`Roads::hosts`).
+    pub hosts: &'a [String],
 }
+
+static NO_PLACES: BTreeMap<String, Value> = BTreeMap::new();
+
+impl Here<'static> {
+    /// Устройство, о котором ничего не известно.
+    pub const fn bare(platform: Platform) -> Self {
+        Self {
+            platform,
+            home: "",
+            packages: &[],
+            spare: None,
+            server: "",
+            places: &NO_PLACES,
+            hosts: &[],
+        }
+    }
+}
+
+/// Android: вместо этой метки `:vpn` подставит номер приложения. Приложения на телефоне нет —
+/// метка останется и ни с чем не совпадёт.
+pub fn uid_mark(package: &str) -> String {
+    format!("__ABS_UID_{package}__")
+}
+
+/// Android: так ядро называет приложение, когда система не сказала, чьё это соединение.
+const UNKNOWN_UID: &str = "-1";
 
 /// Установленная программа из Microsoft Store.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -96,8 +140,9 @@ impl Package {
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum SplitError {
     /// Балансер владельца выбирает серверы по началу метки и взял бы наш прямой выход за сервер.
-    #[error("балансер из подписки выбирает и служебные выходы")]
-    Selector,
+    /// Или метка DNS из подписки такая же, как наша.
+    #[error("метки из подписки пересекаются со служебными")]
+    Tags,
     #[error("в конфиге нет разделов, без которых выбор не работает")]
     Shape,
 }
@@ -121,28 +166,54 @@ fn folder(package: &str) -> String {
     format!("{}/", slashed(package.trim_end_matches('\\')))
 }
 
-/// Условия `process` для выбранных программ и сколько программ они покрывают. Удалённой
-/// программы из Microsoft Store здесь нет: её папка неизвестна. Помощники программ — тоже
-/// в списке, но в счёт не идут.
-pub fn programs(choice: &Choice, packages: &[Package]) -> (Vec<String>, u32) {
-    let mut list = Vec::new();
-    let mut count = 0;
-    for id in &choice.apps {
-        let before = list.len();
-        if id.contains('\\') {
-            list.push(slashed(id));
-        } else {
-            list.extend(
-                packages
-                    .iter()
-                    .filter(|package| package.is(id))
-                    .flat_map(Package::folders),
-            );
-        }
-        count += u32::from(list.len() > before);
+/// Условия `process` для одной программы. Удалённая программа из Microsoft Store — пустой список:
+/// её папка неизвестна.
+fn conditions(id: &str, packages: &[Package]) -> Vec<String> {
+    if id.contains('\\') {
+        return vec![slashed(id)];
     }
-    list.extend(choice.helpers.iter().map(|path| slashed(path)));
-    (list, count)
+    let packages = packages.iter().filter(|package| package.is(id));
+    packages.flat_map(Package::folders).collect()
+}
+
+/// Все условия `process` этого выбора: по ним видно, что выбранная программа переехала.
+pub fn programs(choice: &Choice, packages: &[Package]) -> Vec<String> {
+    let ids = choice.apps.iter().chain(&choice.helpers);
+    ids.flat_map(|id| conditions(id, packages)).collect()
+}
+
+/// Есть ли на компьютере хоть одна выбранная программа.
+fn present(choice: &Choice, packages: &[Package]) -> bool {
+    let mut apps = choice.apps.iter();
+    apps.any(|id| !conditions(id, packages).is_empty())
+}
+
+/// Сколько из выбранного работает на самом деле. `ids` — выбранное и его локация, `places` —
+/// локации, которые есть в конфиге. Локации нет — программа или сайт идёт через главный сервер, и
+/// во «Все, кроме выбранных» от остальных уже не отличается.
+pub fn tally<'a>(
+    mode: Mode,
+    ids: impl Iterator<Item = Option<&'a String>>,
+    places: &BTreeMap<String, Place>,
+) -> Split {
+    let mut split = Split {
+        mode,
+        count: 0,
+        placed: 0,
+    };
+    for place in ids {
+        let placed = place.map(|server| places.contains_key(server));
+        split.count += u32::from(mode == Mode::Only || placed != Some(false));
+        split.placed += u32::from(placed == Some(true));
+    }
+    split
+}
+
+/// Папки, внутри которых лежит эта папка или файл, от ближней к дальней.
+fn parents(path: &str) -> Vec<&str> {
+    let inner = path.strip_suffix('/').unwrap_or(path);
+    let ends = inner.rmatch_indices('/').map(|(slash, _)| slash);
+    ends.map(|slash| &path[..=slash]).collect()
 }
 
 fn drives(suffix: &str) -> impl Iterator<Item = String> {
@@ -156,30 +227,6 @@ fn everything() -> Vec<String> {
         .collect()
 }
 
-/// Список в конфиге: массив или одна строка через запятую, ядро понимает оба вида.
-fn list(value: &Value) -> Vec<&str> {
-    match value {
-        Value::String(line) => line.split(',').map(str::trim).collect(),
-        Value::Array(list) => list.iter().filter_map(Value::as_str).collect(),
-        _ => Vec::new(),
-    }
-}
-
-/// Выбор владельца по началу метки, в который попал бы наш выход.
-fn selected(config: &Value) -> bool {
-    let balancers = config["routing"]["balancers"].as_array();
-    let selectors = balancers
-        .into_iter()
-        .flatten()
-        .map(|b| &b["selector"])
-        .chain(["observatory", "burstObservatory"].map(|o| &config[o]["subjectSelector"]));
-    selectors.flat_map(list).any(|start| {
-        [DIRECT_TAG, ENTRY_TAG, SPARE_TAG, SPARE_LINK_TAG]
-            .iter()
-            .any(|tag| tag.starts_with(start))
-    })
-}
-
 /// Правило для соединений нашего входа.
 fn rule(condition: Value, outbound: &str) -> Value {
     let mut rule = json!({ "type": "field", "inboundTag": [TUN_TAG], "outboundTag": outbound });
@@ -189,34 +236,82 @@ fn rule(condition: Value, outbound: &str) -> Value {
     rule
 }
 
-/// Игры внутри выбранного магазина: отмеченные идут, куда велел человек, остальные — туда же,
-/// куда всё невыбранное. Стоят раньше правила для самого магазина: ядро берёт первое подходящее.
-fn apart_rules(choice: &Choice, chosen: &str, others: &str) -> Vec<Value> {
-    let within = |id: &&String| choice.apart.iter().any(|a| id.starts_with(a.as_str()));
-    let slashed = |id: &String| slashed(id);
-    let marked = choice.apps.iter().chain(&choice.helpers);
-    let marked: Vec<String> = marked.filter(within).map(slashed).collect();
-    let apart: Vec<String> = choice.apart.iter().map(slashed).collect();
-    [(marked, chosen), (apart, others)]
+/// Вход программы, которая должна была идти через свою локацию, а локации нет, или самой программы
+/// ядро не узнало. Выбор сайтов таких программ не касается: в «Только выбранных» он увёл бы их
+/// мимо VPN.
+fn stray(choice: &Choice) -> &'static str {
+    if choice.places.is_empty() || choice.sites.sites.is_empty() {
+        ENTRY_TAG
+    } else {
+        OWN_ENTRY
+    }
+}
+
+/// Правила для отмеченных программ и для игр внутри выбранного магазина: неотмеченные игры идут,
+/// как всё невыбранное. Чем точнее путь, тем раньше правило: ядро берёт первое подходящее.
+/// Каждое условие `process` ядро проверяет заново, поэтому правил — как можно меньше.
+fn program_rules(choice: &Choice, here: &Here, entries: &BTreeMap<&str, &str>) -> Vec<Value> {
+    let (chosen, others) = match choice.mode {
+        Mode::Except => (Goal::Past, Goal::Vpn),
+        Mode::Only => (Goal::Vpn, Goal::Past),
+    };
+    let mut goals: BTreeMap<String, Goal> = BTreeMap::new();
+    for id in choice.apps.iter().chain(&choice.helpers) {
+        let place = choice.places.get(id).cloned();
+        let goal = place.map_or_else(|| chosen.clone(), Goal::Place);
+        for path in conditions(id, here.packages) {
+            goals.entry(path).or_insert_with(|| goal.clone());
+        }
+    }
+    for path in &choice.apart {
+        goals.entry(slashed(path)).or_insert_with(|| others.clone());
+    }
+    layers(&goals, parents)
         .into_iter()
-        .filter(|(list, _)| !list.is_empty())
-        .map(|(list, tag)| rule(json!({ "process": list }), tag))
+        .map(|(goal, programs)| {
+            let tag = match &goal {
+                Goal::Past => DIRECT_TAG,
+                Goal::Vpn => ENTRY_TAG,
+                // Локации больше нет в подписке — программа идёт через главный сервер, а не мимо VPN.
+                Goal::Place(server) => {
+                    let entry = entries.get(server.as_str()).copied();
+                    entry.unwrap_or_else(|| stray(choice))
+                }
+            };
+            rule(json!({ "process": programs }), tag)
+        })
         .collect()
 }
 
-/// Правила, по которым вход делит программы.
-fn split_rules(choice: &Choice, here: &Here) -> Vec<Value> {
-    let (programs, _) = programs(choice, here.packages);
+/// Правила, по которым вход делит программы. `entries` — вход каждой локации по id сервера.
+fn split_rules(choice: &Choice, here: &Here, entries: &BTreeMap<&str, &str>) -> Vec<Value> {
+    let stray = stray(choice);
+    if here.platform == Platform::Android {
+        // Кого пускать в VPN, решает система по тому же выбору. Здесь — только локации.
+        let mut found: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+        for (id, server) in &choice.places {
+            let entry = entries.get(server.as_str()).copied().unwrap_or(stray);
+            found.entry(entry).or_default().push(uid_mark(id));
+        }
+        found.entry(stray).or_default().push(UNKNOWN_UID.into());
+        found.remove(ENTRY_TAG);
+        let mut rules: Vec<Value> = found
+            .into_iter()
+            .map(|(entry, marks)| rule(json!({ "process": marks }), entry))
+            .collect();
+        rules.push(rule(json!({ "network": "tcp,udp" }), ENTRY_TAG));
+        return rules;
+    }
     let home = folder(here.home);
     let mut rules = vec![rule(json!({ "process": [home] }), ENTRY_TAG)];
+    rules.extend(program_rules(choice, here, entries));
     match choice.mode {
-        Mode::Except => {
-            rules.extend(apart_rules(choice, DIRECT_TAG, ENTRY_TAG));
-            rules.push(rule(json!({ "process": programs }), DIRECT_TAG));
+        // Узнали, и своей дороги у программы нет.
+        Mode::Except if stray != ENTRY_TAG => {
+            rules.push(rule(json!({ "process": everything() }), ENTRY_TAG));
         }
+        Mode::Except => {}
         Mode::Only => {
-            rules.extend(apart_rules(choice, ENTRY_TAG, DIRECT_TAG));
-            rules.push(rule(json!({ "process": programs }), ENTRY_TAG));
             // Windows умеет сама шифровать DNS на известных адресах (порт 443). Такой запрос тоже
             // должен идти через VPN: в нём имена сайтов, которые открывают выбранные программы.
             rules.push(rule(
@@ -238,12 +333,12 @@ fn split_rules(choice: &Choice, here: &Here) -> Vec<Value> {
                 let store: Vec<String> = drives("Program Files/WindowsApps/")
                     .chain(drives("WindowsApps/"))
                     .collect();
-                rules.push(rule(json!({ "process": store }), ENTRY_TAG));
+                rules.push(rule(json!({ "process": store }), stray));
             }
             rules.push(rule(json!({ "process": everything() }), DIRECT_TAG));
         }
     }
-    rules.push(rule(json!({ "network": "tcp,udp" }), ENTRY_TAG));
+    rules.push(rule(json!({ "network": "tcp,udp" }), stray));
     rules
 }
 
@@ -255,56 +350,180 @@ fn uses_fakedns(sniffing: &Value) -> bool {
     })
 }
 
-/// Добавляет в готовый конфиг деление по программам. `None` — выбирать нечего, конфиг не изменён:
-/// через VPN идут все. При ошибке конфиг тоже остаётся прежним.
-pub fn apply(
-    config: &mut Value,
-    choice: &Choice,
-    here: &Here,
-) -> Result<Option<Split>, SplitError> {
-    let (_, count) = programs(choice, here.packages);
-    if count == 0 {
-        return Ok(None);
+/// Делит ли ядро программы: на Android оно этим занято, только если у программы своя локация.
+fn divides(choice: &Choice, here: &Here) -> bool {
+    match here.platform {
+        Platform::Windows => present(choice, here.packages),
+        Platform::Android => !choice.places.is_empty(),
     }
-    if selected(config) {
-        return Err(SplitError::Selector);
+}
+
+/// Добавляет в готовый конфиг выбор человека. Выбирать нечего — конфиг не изменён: через VPN идут
+/// все. При ошибке конфиг тоже остаётся прежним.
+pub fn apply(config: &mut Value, choice: &Choice, here: &Here) -> Result<Done, SplitError> {
+    let divides = divides(choice, here);
+    if !divides && choice.sites.sites.is_empty() {
+        return Ok(Done::default());
+    }
+    if places::takes_ours(config) {
+        return Err(SplitError::Tags);
     }
     if !config["outbounds"].is_array() || !config["inbounds"][0].is_object() {
         return Err(SplitError::Shape);
     }
+    let mut ready = config.clone();
+    let done = apply_to(&mut ready, choice, here, divides)?;
+    *config = ready;
+    Ok(done)
+}
 
-    // Сниффинг нужен правилам владельца, поэтому он переезжает к ним. Программа без VPN уходит
-    // ровно по тому адресу, который запросила. Выдуманные адреса (fakedns) узнать надо сразу.
-    let sniffing = std::mem::replace(
-        &mut config["inbounds"][0]["sniffing"],
-        json!({ "enabled": false }),
-    );
-    if uses_fakedns(&sniffing) {
-        config["inbounds"][0]["sniffing"] =
-            json!({ "enabled": true, "destOverride": ["fakedns"], "metadataOnly": true });
-    }
-
+fn apply_to(
+    config: &mut Value,
+    choice: &Choice,
+    here: &Here,
+    divides: bool,
+) -> Result<Done, SplitError> {
     if !config["routing"].is_object() {
         config["routing"] = json!({});
     }
+    let main = choice.wants_exit().then(|| places::exit(config)).flatten();
     let mut owner = match config["routing"]["rules"].take() {
         Value::Array(rules) => rules,
         _ => Vec::new(),
     };
-    let mut rules = Vec::new();
+    // Служебные правила подготовки (порт 53 и пробы шифрованного DNS на Android) остаются первыми.
+    let service = |rule: &Value| {
+        let dns = rule["outboundTag"] == DNS_OUTBOUND_TAG && rule["port"] == "53";
+        dns || rule["outboundTag"] == ANDROID_BLOCK_TAG
+    };
+    let service = owner.iter().take_while(|rule| service(rule)).count();
+    let mut rules: Vec<Value> = owner.drain(..service).collect();
+
+    // Главный сервер отдельной локацией не бывает: для него в конфиге уже всё есть.
+    let wanted = choice.servers();
+    let extra: BTreeMap<&str, &Value> = here
+        .places
+        .iter()
+        .filter(|(id, _)| wanted.contains(id.as_str()) && *id != here.server)
+        .map(|(id, place)| (id.as_str(), place))
+        .collect();
+    let mut own = Vec::new();
+    let mut places = places::join(config, &extra, &mut own)?;
+    // Сайтам нужны только серверы локации. Её вход и правила — приложениям.
+    let entries: Vec<&str> = places
+        .iter()
+        .filter(|(id, _)| divides && choice.places.values().any(|server| server == *id))
+        .map(|(_, place)| place.entry.as_str())
+        .collect();
+    let idle = |tag: &Value| {
+        let mut all = places.values().map(|place| place.entry.as_str());
+        all.any(|entry| tag == entry && !entries.contains(&entry))
+    };
+    own.retain(|rule| !idle(&rule["inboundTag"][0]));
+    if let Some(Value::Array(outbounds)) = config.get_mut("outbounds") {
+        outbounds.retain(|outbound| !idle(&outbound["tag"]));
+    }
+    if wanted.contains(here.server)
+        && let Some(exit) = main.clone()
+    {
+        let entry = OWN_ENTRY.to_string();
+        places.insert(here.server.to_string(), Place { entry, exit });
+    }
+
+    let mut done = Done::default();
+    if !choice.sites.sites.is_empty() {
+        let roads = Roads {
+            main: main.as_ref().ok_or(SplitError::Shape)?,
+            places: &places,
+            hosts: here.hosts,
+        };
+        if let Some((chosen, split)) = sites::apply(config, &choice.sites, &roads) {
+            // Блокировки владельца действуют и на выбранные сайты.
+            let blocks: Vec<&Value> = config["outbounds"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|o| o["protocol"] == "blackhole" || o["protocol"] == "block")
+                .map(|o| &o["tag"])
+                .collect();
+            let after = owner
+                .iter()
+                .take_while(|rule| blocks.contains(&&rule["outboundTag"]))
+                .count();
+            owner.splice(after..after, chosen.rules);
+            owner.splice(0..0, chosen.first);
+            quiet_dns(config);
+            done.sites = Some(split);
+        }
+    }
+
+    // Сниффинг нужен правилам владельца, поэтому он переезжает к ним. Программа без VPN уходит
+    // ровно по тому адресу, который запросила. Выдуманные адреса (fakedns) узнать надо сразу.
+    let sniffing = config["inbounds"][0]["sniffing"].clone();
+    if divides {
+        config["inbounds"][0]["sniffing"] = if uses_fakedns(&sniffing) {
+            json!({ "enabled": true, "destOverride": ["fakedns"], "metadataOnly": true })
+        } else {
+            json!({ "enabled": false })
+        };
+        rules = divide(rules, choice, here, &places);
+        // Помощники в счёт не идут, удалённые программы Windows — тоже. Про удалённые на Android
+        // знает `:vpn`.
+        let here = |id: &&String| {
+            here.platform == Platform::Android || !conditions(id, here.packages).is_empty()
+        };
+        let apps = choice.apps.iter().filter(here);
+        let apps = apps.map(|id| choice.places.get(id));
+        done.apps = Some(tally(choice.mode, apps, &places));
+        for rule in &mut owner {
+            if let Some(Value::Array(tags)) = rule.get_mut("inboundTag") {
+                for tag in tags.iter_mut().filter(|tag| *tag == TUN_TAG) {
+                    *tag = json!(ENTRY_TAG);
+                }
+            }
+        }
+    }
+    // Правила локаций — раньше главных: у тех нет метки входа, и они поймали бы и чужое.
+    rules.extend(own);
+    rules.extend(owner);
+    config["routing"]["rules"] = Value::Array(rules);
+    add_outbounds(config, here, divides, &sniffing);
+    Ok(done)
+}
+
+/// Браузер спрашивает у DNS и ключ, которым прячет имя сайта (ECH, запись HTTPS). Спрятанное имя
+/// не увидит и ядро, и выбранный сайт пошёл бы не туда. Без ответа браузер открывает сайт
+/// обычным способом.
+fn quiet_dns(config: &mut Value) {
+    let outbounds = config["outbounds"].as_array_mut();
+    let dns = outbounds
+        .into_iter()
+        .flatten()
+        .find(|o| o["tag"] == DNS_OUTBOUND_TAG);
+    if let Some(Value::Array(rules)) = dns.and_then(|dns| dns.pointer_mut("/settings/rules")) {
+        rules.insert(0, json!({ "qType": "64-65", "action": "return" }));
+    }
+}
+
+/// Правила входа, когда программы идут разными дорогами. `service` — служебные, они уже есть.
+fn divide(
+    service: Vec<Value>,
+    choice: &Choice,
+    here: &Here,
+    places: &BTreeMap<String, Place>,
+) -> Vec<Value> {
     // DNS у всех программ общий, из подписки. Своё правило для него ставит подготовка; если DNS
     // владелец настроил сам, запросы идут по его правилам, мимо службы.
-    let ours = |rule: &Value| rule["outboundTag"] == DNS_OUTBOUND_TAG && rule["port"] == "53";
-    let ours = owner.first().is_some_and(ours);
-    let spare = here.spare.filter(|_| ours);
-    if ours {
-        let mut dns = owner.remove(0);
-        if spare.is_some() {
-            dns["ip"] = json!([SPARE_DNS]);
+    let ours = |rule: &Value| rule["outboundTag"] == DNS_OUTBOUND_TAG;
+    let spare = spare(here, &service).is_some();
+    let mut rules = Vec::new();
+    for mut rule in service {
+        if spare && ours(&rule) {
+            rule["ip"] = json!([SPARE_DNS]);
         }
-        rules.push(dns);
+        rules.push(rule);
     }
-    if spare.is_some() {
+    if spare {
         // По TCP спрашивают то, что не поместилось в обычный ответ: это редкость, и служба тут
         // только мешала бы.
         rules.push(rule(
@@ -312,23 +531,25 @@ pub fn apply(
             DNS_OUTBOUND_TAG,
         ));
     }
-    let dns = if spare.is_some() {
-        SPARE_TAG
-    } else {
-        ENTRY_TAG
-    };
+    let dns = if spare { SPARE_TAG } else { ENTRY_TAG };
     rules.push(rule(json!({ "port": "53" }), dns));
-    rules.extend(split_rules(choice, here));
-    for mut rule in owner {
-        if let Some(Value::Array(tags)) = rule.get_mut("inboundTag") {
-            for tag in tags.iter_mut().filter(|tag| *tag == TUN_TAG) {
-                *tag = json!(ENTRY_TAG);
-            }
-        }
-        rules.push(rule);
-    }
-    config["routing"]["rules"] = Value::Array(rules);
+    let entries = places.iter().map(|(id, p)| (id.as_str(), p.entry.as_str()));
+    rules.extend(split_rules(choice, here, &entries.collect()));
+    rules
+}
 
+/// Запасной DNS службы нужен, только если порт 53 перехватываем мы, а не владелец.
+fn spare<'a>(here: &Here<'a>, rules: &[Value]) -> Option<&'a Spare> {
+    let ours = rules.iter().any(|r| r["outboundTag"] == DNS_OUTBOUND_TAG);
+    here.spare.filter(|_| ours)
+}
+
+/// Выходы, на которые ссылаются наши правила.
+fn add_outbounds(config: &mut Value, here: &Here, divides: bool, sniffing: &Value) {
+    let loopback = |tag: &str| {
+        json!({ "tag": tag, "protocol": "loopback",
+            "settings": { "inboundTag": tag, "sniffing": sniffing } })
+    };
     let mut outbounds = vec![
         // IPv6 в туннеле нет, поэтому и адреса нужны только IPv4. Имя здесь бывает лишь
         // при fakedns, и узнаёт его раздел dns из подписки. Запрет на порт 53 действует на каждый
@@ -336,9 +557,15 @@ pub fn apply(
         json!({ "tag": DIRECT_TAG, "protocol": "freedom",
             "settings": { "domainStrategy": "ForceIPv4",
                 "firewall": [{ "action": "block", "port": "53" }] } }),
-        json!({ "tag": ENTRY_TAG, "protocol": "loopback",
-            "settings": { "inboundTag": ENTRY_TAG, "sniffing": sniffing } }),
     ];
+    if divides {
+        outbounds.push(loopback(ENTRY_TAG));
+    }
+    let rules = config["routing"]["rules"].as_array();
+    if rules.is_some_and(|rules| rules.iter().any(|r| r["outboundTag"] == OWN_ENTRY)) {
+        outbounds.push(loopback(OWN_ENTRY));
+    }
+    let spare = spare(here, rules.map_or(&[], Vec::as_slice)).filter(|_| divides);
     if let Some(spare) = spare {
         outbounds.push(json!({
             "tag": SPARE_TAG,
@@ -363,10 +590,6 @@ pub fn apply(
         }
         list.extend(outbounds);
     }
-    Ok(Some(Split {
-        mode: choice.mode,
-        count,
-    }))
 }
 
 #[cfg(test)]
@@ -439,9 +662,10 @@ mod tests {
             home: HOME,
             packages: &packages,
             spare,
+            ..Here::bare(Platform::Windows)
         };
         match apply(config, choice, &here) {
-            Ok(split) => split,
+            Ok(done) => done.apps,
             Err(e) => panic!("apply: {e}"),
         }
     }
@@ -484,7 +708,8 @@ mod tests {
             split(&mut config, &chosen, None),
             Some(Split {
                 mode: Mode::Except,
-                count: 2
+                count: 2,
+                placed: 0
             })
         );
         let rules = rules(&config);
@@ -568,7 +793,7 @@ mod tests {
                 list[..2],
                 [
                     (json!([games]), json!(other)),
-                    (json!([steam, helper]), json!(to))
+                    (json!([helper, steam]), json!(to))
                 ]
             );
             let (count, list) = look(mode, &[r"D:\Steam\", GAME]);
@@ -578,7 +803,7 @@ mod tests {
                 [
                     (json!([game]), json!(to)),
                     (json!([games]), json!(other)),
-                    (json!([steam, game, helper]), json!(to))
+                    (json!([helper, steam]), json!(to))
                 ]
             );
         }
@@ -710,7 +935,7 @@ mod tests {
         let here = Here {
             home: HOME,
             packages: &packages,
-            spare: None,
+            ..Here::bare(Platform::Windows)
         };
         // Одну строку вместо списка ядро тоже принимает.
         for selector in [
@@ -730,7 +955,7 @@ mod tests {
                 let mut config = before.clone();
                 assert_eq!(
                     apply(&mut config, &choice(Mode::Except, &[r"D:\Steam\"]), &here),
-                    Err(SplitError::Selector),
+                    Err(SplitError::Tags),
                     "{place} {selector}"
                 );
                 assert_eq!(config, before);
@@ -842,5 +1067,302 @@ mod tests {
         assert_eq!(rules[0]["outboundTag"], ENTRY_TAG);
         // Первым остаётся сервер: он и есть выход по умолчанию.
         assert_eq!(config["outbounds"][0]["protocol"], "vless");
+    }
+
+    // ------------------------------------------------------------ сайты и свои локации
+
+    /// Конфиг с выбором: главный сервер — `main`, своя локация — `pl`.
+    fn with_places(choice: &Choice, platform: Platform) -> (Value, Done) {
+        let ready = |source: &Value| {
+            let aliases = Default::default();
+            match prepare(source, platform, &GeoBases::default(), &aliases) {
+                Ok(p) => p.config.expose().clone(),
+                Err(e) => panic!("prepare: {e}"),
+            }
+        };
+        let mut source = source();
+        if let Some(list) = source["outbounds"].as_array_mut() {
+            list.push(json!({ "tag": "block", "protocol": "blackhole" }));
+        }
+        if let Some(rules) = source["routing"]["rules"].as_array_mut() {
+            rules.insert(
+                0,
+                json!({ "type": "field", "domain": ["domain:ads.com"], "outboundTag": "block" }),
+            );
+        }
+        let mut config = ready(&source);
+        let places = [("pl".to_string(), config.clone())].into();
+        let (packages, hosts) = (packages(), ["check.com".to_string()]);
+        let here = Here {
+            home: HOME,
+            packages: &packages,
+            server: "main",
+            places: &places,
+            hosts: &hosts,
+            ..Here::bare(platform)
+        };
+        match apply(&mut config, choice, &here) {
+            Ok(done) => (config, done),
+            Err(e) => panic!("apply: {e}"),
+        }
+    }
+
+    fn placed(mut choice: Choice, places: &[(&str, &str)]) -> Choice {
+        choice.places = places
+            .iter()
+            .map(|(id, server)| (id.to_string(), server.to_string()))
+            .collect();
+        choice
+    }
+
+    fn sites(mode: Mode, sites: &[&str], places: &[(&str, &str)]) -> crate::sites::Picks {
+        crate::sites::Picks {
+            mode,
+            sites: sites.iter().map(ToString::to_string).collect(),
+            places: placed(Choice::default(), places).places,
+        }
+    }
+
+    /// Куда ведёт правило и чем оно ограничено.
+    fn brief(config: &Value) -> Vec<(String, String)> {
+        let text = |v: &Value| match v {
+            Value::String(s) => s.clone(),
+            Value::Array(list) => list
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(","),
+            _ => String::new(),
+        };
+        rules(config)
+            .iter()
+            .map(|rule| {
+                let to = ["outboundTag", "balancerTag"].map(|k| text(&rule[k]));
+                (text(&rule["inboundTag"]), to.concat())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_program_goes_through_its_own_place() {
+        const BANK: &str = "Bank_8wekyb3d8bbwe";
+        const APP: &str = r"D:\Tools\app.exe";
+        let apps = choice(Mode::Except, &[r"D:\Steam\", BANK, APP]);
+        let apps = placed(apps, &[(BANK, "pl"), (APP, "main")]);
+        let (config, done) = with_places(&apps, Platform::Windows);
+        assert_eq!(
+            done.apps.map(|s| (s.count, s.placed)),
+            Some((3, 2)),
+            "мимо VPN идёт одна"
+        );
+        let to = |program: &str| {
+            let found = rules(&config).into_iter().find(|rule| {
+                let list = rule["process"].as_array();
+                list.is_some_and(|l| l.contains(&json!(program)))
+            });
+            found.map_or(Value::Null, |rule| rule["outboundTag"].clone())
+        };
+        assert_eq!(to("D:/Steam/"), DIRECT_TAG);
+        assert_eq!(
+            to("C:/Program Files/WindowsApps/Bank_1.1.0.0_x64__8wekyb3d8bbwe/"),
+            "abs-place-0"
+        );
+        assert_eq!(to("D:/Tools/app.exe"), OWN_ENTRY);
+        assert_eq!(outbound(&config, OWN_ENTRY)["protocol"], "loopback");
+        // Правила локации — раньше главных: у тех нет метки входа.
+        let brief = brief(&config);
+        let last_own = brief.iter().rposition(|(from, _)| from == "abs-place-0");
+        let first_main = brief.iter().position(|(from, _)| from.is_empty());
+        assert!(last_own.is_some() && last_own < first_main, "{brief:?}");
+    }
+
+    /// Локации больше нет в подписке: программа остаётся в VPN в обоих режимах.
+    #[test]
+    fn a_missing_place_never_opens_the_way_out() {
+        for mode in [Mode::Except, Mode::Only] {
+            let apps = placed(choice(mode, &[r"D:\Steam\"]), &[(r"D:\Steam\", "gone")]);
+            let (config, done) = with_places(&apps, Platform::Windows);
+            let count = u32::from(mode == Mode::Only);
+            assert_eq!(
+                done.apps,
+                Some(Split {
+                    mode,
+                    count,
+                    placed: 0
+                })
+            );
+            let rule = rules(&config)
+                .into_iter()
+                .find(|rule| rule["process"] == json!(["D:/Steam/"]));
+            assert_eq!(
+                rule.map(|r| r["outboundTag"].clone()),
+                Some(json!(ENTRY_TAG))
+            );
+        }
+        let gone = Choice {
+            sites: sites(Mode::Except, &["ozon"], &[("ozon", "gone")]),
+            ..Choice::default()
+        };
+        let (config, _) = with_places(&gone, Platform::Windows);
+        let rule = rules(&config)
+            .into_iter()
+            .find(|rule| rule["domain"].to_string().contains("domain:ozon.ru"));
+        assert_eq!(rule.map(|r| r["balancerTag"].clone()), Some(json!("auto")));
+        assert!(
+            !brief(&config).iter().any(|(_, to)| to == DIRECT_TAG),
+            "мимо VPN не идёт ничего"
+        );
+    }
+
+    /// У программы своя локация, а отмечены ещё и сайты. Не узнало ядро программу или локации
+    /// больше нет — соединение идёт через главный сервер: «Только выбранные» сайты увели бы его
+    /// мимо VPN.
+    #[test]
+    fn an_unknown_program_does_not_follow_the_sites() {
+        for platform in [Platform::Windows, Platform::Android] {
+            for (mode, place) in [
+                (Mode::Except, "pl"),
+                (Mode::Only, "pl"),
+                (Mode::Except, "gone"),
+                (Mode::Only, "gone"),
+            ] {
+                let id = match platform {
+                    Platform::Windows => r"D:\Tools\app.exe",
+                    Platform::Android => "com.example.app",
+                };
+                let mut both = placed(choice(mode, &[id]), &[(id, place)]);
+                let to = |config: &Value, program: &str| {
+                    let found = rules(config).into_iter().find(|rule| {
+                        rule["inboundTag"] == json!([TUN_TAG])
+                            && rule["port"] != "53"
+                            && rule["ip"].is_null()
+                            && (rule["process"].is_null()
+                                || rule["process"].to_string().contains(program))
+                    });
+                    found.map_or(Value::Null, |rule| rule["outboundTag"].clone())
+                };
+                let (name, unknown, other) = match platform {
+                    Platform::Windows => ("D:/Tools/app.exe", "нет такой", "\"E:/\""),
+                    Platform::Android => ("com.example.app", "\"-1\"", "нет такой"),
+                };
+                let label = format!("{platform:?} {mode:?} {place}");
+
+                // Сайтов нет: неузнанное идёт через VPN, как и раньше.
+                let (config, _) = with_places(&both, platform);
+                assert_eq!(to(&config, unknown), ENTRY_TAG, "{label}");
+                assert!(outbound(&config, OWN_ENTRY).is_null(), "{label}");
+
+                both.sites = sites(Mode::Only, &["youtube"], &[]);
+                let (config, _) = with_places(&both, platform);
+                assert_eq!(to(&config, unknown), OWN_ENTRY, "{label}");
+                assert_eq!(outbound(&config, OWN_ENTRY)["protocol"], "loopback");
+                let own = if place == "pl" {
+                    "abs-place-0"
+                } else {
+                    OWN_ENTRY
+                };
+                assert_eq!(to(&config, name), own, "{label}");
+                // Остальные программы сайтам подчиняются.
+                if platform == Platform::Android || mode == Mode::Except {
+                    assert_eq!(to(&config, other), ENTRY_TAG, "{label}");
+                }
+            }
+        }
+    }
+
+    /// Сайты стоят после блокировок владельца и раньше его списков, DNS главного конфига — первым.
+    #[test]
+    fn chosen_sites_stand_between_blocks_and_lists() {
+        let picks = sites(Mode::Except, &["ozon", "youtube"], &[("youtube", "pl")]);
+        let only_sites = Choice {
+            sites: picks.clone(),
+            ..Choice::default()
+        };
+        let (config, done) = with_places(&only_sites, Platform::Windows);
+        assert_eq!(done.apps, None);
+        assert_eq!(done.sites.map(|s| (s.count, s.placed)), Some((2, 1)));
+        let brief = brief(&config);
+        let at = |to: &str| brief.iter().position(|(_, t)| t == to);
+        assert_eq!(at(DNS_OUTBOUND_TAG), Some(0));
+        assert!(at("block") < at(DIRECT_TAG) && at(DIRECT_TAG) < at("direct"));
+        assert!(at("block") < at("abs-p0-auto") && at("abs-p0-auto") < at("direct"));
+        // Приложений у локации нет — её правилам в конфиге делать нечего.
+        assert!(!config.to_string().contains("abs-place-0"), "{brief:?}");
+        // Сниффинг остался у входа: без него имён сайтов не видно.
+        assert_eq!(config["inbounds"][0]["sniffing"]["enabled"], true);
+        // Спрятать имя сайта браузер не может: ключа для этого DNS не даёт.
+        assert_eq!(
+            outbound(&config, DNS_OUTBOUND_TAG)["settings"]["rules"][0],
+            json!({ "qType": "64-65", "action": "return" })
+        );
+
+        // Вместе с программами сайты действуют на те, что идут через VPN.
+        let both = Choice {
+            sites: picks,
+            ..choice(Mode::Except, &[r"D:\Steam\"])
+        };
+        let (config, done) = with_places(&both, Platform::Windows);
+        assert!(done.apps.is_some() && done.sites.is_some());
+        let site = rules(&config)
+            .into_iter()
+            .find(|rule| rule["domain"].to_string().contains("domain:ozon.ru"));
+        assert_eq!(
+            site.map(|r| (r["inboundTag"].clone(), r["outboundTag"].clone())),
+            Some((json!([ENTRY_TAG]), json!(DIRECT_TAG)))
+        );
+        let text = config["outbounds"].to_string();
+        assert_eq!(
+            text.matches(&format!("\"tag\":\"{DIRECT_TAG}\"")).count(),
+            1
+        );
+    }
+
+    /// «Только выбранные» сайты: остальное — мимо VPN, а проверка связи — всегда через него.
+    #[test]
+    fn only_chosen_sites_go_through_the_vpn() {
+        let only = Choice {
+            sites: sites(Mode::Only, &["youtube"], &[]),
+            ..Choice::default()
+        };
+        let (config, _) = with_places(&only, Platform::Windows);
+        let list = rules(&config);
+        let ours: Vec<&Value> = list
+            .iter()
+            .filter(|rule| rule["inboundTag"] == json!([TUN_TAG]))
+            .collect();
+        assert_eq!(
+            ours.last().map(|r| (&r["network"], &r["outboundTag"])),
+            Some((&json!("tcp,udp"), &json!(DIRECT_TAG)))
+        );
+        let check = ours
+            .iter()
+            .find(|r| r["domain"].to_string().contains("full:check.com"));
+        assert_eq!(check.map(|r| &r["balancerTag"]), Some(&json!("auto")));
+    }
+
+    /// На Android программы мимо VPN сюда не попадают, а локацию ядро узнаёт по номеру программы.
+    #[test]
+    fn android_marks_the_programs() {
+        let apps = placed(
+            choice(Mode::Except, &["ru.bank", "org.messenger"]),
+            &[("org.messenger", "pl")],
+        );
+        let (config, done) = with_places(&apps, Platform::Android);
+        assert_eq!(done.apps.map(|s| (s.count, s.placed)), Some((2, 1)));
+        let list = rules(&config);
+        let marked = list
+            .iter()
+            .find(|r| r["process"] == json!(["__ABS_UID_org.messenger__"]));
+        assert_eq!(
+            marked.map(|r| &r["outboundTag"]),
+            Some(&json!("abs-place-0"))
+        );
+        assert!(!config.to_string().contains("ru.bank"));
+        // Пробы шифрованного DNS по-прежнему закрыты раньше всего.
+        assert_eq!(list[0]["outboundTag"], ANDROID_BLOCK_TAG);
+        // Своих локаций нет — ядро программами не занимается.
+        let plain = choice(Mode::Except, &["ru.bank"]);
+        let (config, done) = with_places(&plain, Platform::Android);
+        assert!(done.is_empty() && !config.to_string().contains(ENTRY_TAG));
     }
 }

@@ -35,7 +35,7 @@ use windows_sys::Win32::Networking::WinSock::{
 use windows_sys::core::GUID;
 
 use crate::log;
-use crate::tunnel::{Gate, Uplink};
+use crate::tunnel::{Gate, Remnant, Uplink};
 
 /// Тип адаптера: виртуальный (Wintun, WireGuard и другие TUN).
 const IF_TYPE_PROP_VIRTUAL: u32 = 53;
@@ -316,6 +316,76 @@ fn usable_dns(address: &IpAddr) -> bool {
     }
 }
 
+/// Сколько раз адаптеру давали другое имя.
+static NAME: AtomicU32 = AtomicU32::new(0);
+/// То же, когда запускали нынешнее ядро: по этому имени ищем его адаптер.
+static TAKEN: AtomicU32 = AtomicU32::new(0);
+/// Имён столько: по кругу, чтобы адаптеры не множились.
+const NAMES: u32 = 3;
+
+fn numbered(own: &str, number: u32) -> String {
+    match number % NAMES {
+        0 => own.to_string(),
+        n => format!("{own} {}", n + 1),
+    }
+}
+
+/// Имя адаптера для ядра, которое сейчас запустим. `own` — обычное имя.
+pub fn take_name(own: &str) -> String {
+    let number = NAME.load(Ordering::SeqCst);
+    TAKEN.store(number, Ordering::SeqCst);
+    numbered(own, number)
+}
+
+/// Прежний адаптер застрял: следующее ядро создаст новый, с другим именем. Номер устройства ядро
+/// выводит из имени, поэтому для Windows это будет совсем другой адаптер.
+pub fn rename() {
+    NAME.fetch_add(1, Ordering::SeqCst);
+}
+
+/// Наш ли это адаптер: `own` или `own` с номером. Номер добавляем мы сами, а бывает, что и Windows.
+fn is_own(name: &str, own: &str) -> bool {
+    name.strip_prefix(own).is_some_and(|rest| {
+        rest.is_empty()
+            || rest
+                .strip_prefix(' ')
+                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    })
+}
+
+/// Что осталось от нашего адаптера, когда ядро не работает. `left` — прежнее ядро не закрылось и
+/// само держит адаптер: тогда это не чужая сборка.
+pub fn remnant(own: &str, left: bool) -> Remnant {
+    let Ok(list) = adapters() else {
+        return Remnant::Nothing;
+    };
+    let next = numbered(own, NAME.load(Ordering::SeqCst));
+    remnant_of(&list, own, &next, left)
+}
+
+/// `next` — имя, которое понадобится следующему ядру: застрявший адаптер с другим именем не мешает.
+fn remnant_of(list: &[Adapter], own: &str, next: &str, left: bool) -> Remnant {
+    if !left && list.iter().any(|a| a.up && is_own(&a.name, own)) {
+        Remnant::Alive
+    } else if list.iter().any(|a| a.name == next) {
+        Remnant::Dead
+    } else {
+        Remnant::Nothing
+    }
+}
+
+/// Какой адаптер забирает трафик вместо настоящей сети: для журнала. Название подключения Windows
+/// придумывает человек, поэтому его не пишем.
+pub fn rival() -> Option<String> {
+    let index = default_interface()?;
+    let adapter = adapters().ok()?.into_iter().find(|a| a.index == index)?;
+    Some(if adapter.if_type == IF_TYPE_PPP {
+        "подключение Windows по логину".into()
+    } else {
+        format!("{}, вид {}", adapter.description, adapter.if_type)
+    })
+}
+
 /// Похож ли адаптер на туннель VPN. PPP — всегда, кроме точно узнанного PPPoE.
 fn is_vpn(adapter: &Adapter) -> bool {
     if adapter.if_type == IF_TYPE_PPP {
@@ -372,7 +442,7 @@ fn look(own: &str) -> Option<Uplink> {
     Some(match list.iter().find(|a| a.index == index) {
         // Наш адаптер ещё поднят прежним подключением и закрывает собой настоящую сеть:
         // есть ли она под ним, смотрим отдельно.
-        Some(adapter) if adapter.name == own => {
+        Some(adapter) if is_own(&adapter.name, own) => {
             if online(own) {
                 Uplink::Ok
             } else {
@@ -441,7 +511,7 @@ pub struct RealNetwork {
 pub fn real_network(own: &str) -> Result<Option<RealNetwork>, String> {
     let list = adapters()?;
     let by_index = |index: u32| list.iter().find(|a| a.index == index);
-    let tunnel = list.iter().any(|a| a.up && a.name == own);
+    let tunnel = list.iter().any(|a| a.up && is_own(&a.name, own));
     let network = |adapter: &Adapter| RealNetwork {
         name: adapter.name.clone(),
         dns: if !tunnel {
@@ -454,7 +524,7 @@ pub fn real_network(own: &str) -> Result<Option<RealNetwork>, String> {
         },
     };
     match default_interface().and_then(by_index) {
-        Some(adapter) if adapter.name != own => {
+        Some(adapter) if !is_own(&adapter.name, own) => {
             return Ok((!is_vpn(adapter)).then(|| network(adapter)));
         }
         None if !tunnel => return Ok(None),
@@ -463,7 +533,7 @@ pub fn real_network(own: &str) -> Result<Option<RealNetwork>, String> {
     default_routes()?
         .into_iter()
         .filter_map(|(index, _)| by_index(index))
-        .find(|a| a.up && a.name != own && !is_vpn(a))
+        .find(|a| a.up && !is_own(&a.name, own) && !is_vpn(a))
         .map(|a| Some(network(a)))
         .ok_or_else(|| "настоящая сеть под туннелем не найдена".into())
 }
@@ -476,7 +546,7 @@ pub fn online(own: &str) -> bool {
     };
     routes.iter().any(|(index, _)| {
         list.iter()
-            .any(|a| a.index == *index && a.up && a.name != own)
+            .any(|a| a.index == *index && a.up && !is_own(&a.name, own))
     })
 }
 
@@ -563,7 +633,12 @@ pub fn watch_changes() -> Result<(), String> {
 /// Наш адаптер, если он поднят.
 fn tun(own: &str) -> Option<Adapter> {
     let before = INDEX.load(Ordering::SeqCst);
-    let found = adapters().ok()?.into_iter().find(|a| a.name == own && a.up);
+    // Имя — точное: рядом может стоять застрявший адаптер прежнего ядра.
+    let name = numbered(own, TAKEN.load(Ordering::SeqCst));
+    let found = adapters()
+        .ok()?
+        .into_iter()
+        .find(|a| a.up && a.name == name);
     match &found {
         Some(found) => {
             OWN.store(found.luid, Ordering::SeqCst);
@@ -987,7 +1062,7 @@ fn outside(own: &str) -> Option<Adapter> {
     routes
         .iter()
         .filter_map(|(index, _)| list.iter().find(|a| a.index == *index))
-        .find(|a| a.up && a.name != own && !is_vpn(a))
+        .find(|a| a.up && !is_own(&a.name, own) && !is_vpn(a))
         .cloned()
 }
 
@@ -1328,6 +1403,50 @@ mod tests {
         for bad in ["127.0.0.1", "0.0.0.0", "::1", "fe80::1", "fec0:0:0:ffff::1"] {
             assert!(!usable(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn our_adapter_is_known_by_any_of_its_names() {
+        for name in ["ABS VPN", "ABS VPN 2", "ABS VPN 13"] {
+            assert!(is_own(name, "ABS VPN"), "{name}");
+        }
+        for name in [
+            "ABS VPN Test",
+            "ABS VPN ",
+            "ABS VPN2",
+            "ABS VPN 2 x",
+            "Wi-Fi",
+            "",
+        ] {
+            assert!(!is_own(name, "ABS VPN"), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_stuck_adapter_is_told_from_a_working_one() {
+        let adapter = |name: &str, up: bool| Adapter {
+            index: 7,
+            luid: 7,
+            name: name.into(),
+            description: "ABS VPN Tunnel".into(),
+            if_type: IF_TYPE_PROP_VIRTUAL,
+            up,
+            dial: None,
+            dns: Vec::new(),
+            addresses: Vec::new(),
+        };
+        let own = "ABS VPN";
+        let with = |list: &[Adapter], next: &str| remnant_of(list, own, next, false);
+        assert_eq!(with(&[], own), Remnant::Nothing);
+        assert_eq!(with(&[adapter("Wi-Fi", true)], own), Remnant::Nothing);
+        assert_eq!(with(&[adapter(own, false)], own), Remnant::Dead);
+        // Имя уже другое: застрявший не мешает. А работающий мешает под любым именем.
+        assert_eq!(with(&[adapter(own, false)], "ABS VPN 2"), Remnant::Nothing);
+        assert_eq!(with(&[adapter(own, true)], "ABS VPN 2"), Remnant::Alive);
+        // Адаптер держит наше же ядро, которое не закрылось: нужно только другое имя.
+        let stuck = [adapter(own, true)];
+        assert_eq!(remnant_of(&stuck, own, own, true), Remnant::Dead);
+        assert_eq!(remnant_of(&stuck, own, "ABS VPN 2", true), Remnant::Nothing);
     }
 
     #[test]

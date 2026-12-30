@@ -11,6 +11,7 @@ import { RouteCheck } from './RouteCheck';
 const DROPS: { value: Drop; label: MessageKey }[] = [
   { value: 'blocked', label: 'dev.drop' },
   { value: 'offline', label: 'dev.dropOffline' },
+  { value: 'server', label: 'dev.dropServer' },
   { value: 'portal', label: 'dev.dropPortal' },
   { value: 'dead', label: 'dev.dropDead' },
 ];

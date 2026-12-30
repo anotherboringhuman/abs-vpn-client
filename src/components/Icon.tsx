@@ -1,5 +1,5 @@
 // Icon из design/system/components.js: сетка 24, линия 1.75, скруглённые концы.
-// Добавлены refresh, calendar, gemini, torrent, external — они есть в макете экранов; apps — свой.
+// Добавлены refresh, calendar, gemini, torrent, external — они есть в макете экранов; apps, sites, shield-off — свои.
 // Рисунок стоит по центру сетки (12, 12): сдвигать значки по месту в CSS не нужно. Прямые линии —
 // на целых клетках, иначе на обычном мониторе они размываются.
 import type { CSSProperties, ReactElement } from 'react';
@@ -11,6 +11,7 @@ const ICONS = {
   power: [['path', { d: 'M12 3v8' }], ['path', { d: 'M6.3 6.8a8 8 0 1 0 11.4 0' }]],
   shield: [['path', { d: 'M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6l7-3z' }]],
   'shield-check': [['path', { d: 'M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6l7-3z' }], ['path', { d: 'M9 12l2 2 4-4' }]],
+  'shield-off': [['path', { d: 'M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6l7-3z' }], ['path', { d: 'M4 4l16 16' }]],
   globe: [
     ['circle', { cx: 12, cy: 12, r: 9 }],
     ['path', { d: 'M3 12h18' }],
@@ -18,6 +19,7 @@ const ICONS = {
   ],
   check: [['path', { d: 'M5 12.25l4.5 4.5L19 7.25' }]],
   'chevron-right': [['path', { d: 'M8.5 5l7 7-7 7' }]],
+  'chevron-down': [['path', { d: 'M5 8.5l7 7 7-7' }]],
   'chevron-left': [['path', { d: 'M15.5 5l-7 7 7 7' }]],
   // Верхний кружок слева: справа вверху место для точки «есть новая версия».
   settings: [['path', { d: 'M4 7h2M10 7h10M4 17h8M16 17h4' }], ['circle', { cx: 8, cy: 7, r: 2 }], ['circle', { cx: 14, cy: 17, r: 2 }]],
@@ -46,6 +48,8 @@ const ICONS = {
     ['rect', { x: 4, y: 14, width: 6, height: 6, rx: 1.5 }],
     ['rect', { x: 14, y: 14, width: 6, height: 6, rx: 1.5 }],
   ],
+  /** «Сайты»: окно браузера. */
+  sites: [['rect', { x: 3, y: 4, width: 18, height: 16, rx: 2.5 }], ['path', { d: 'M3 9h18M6.5 6.5v0M9.5 6.5v0' }]],
   gemini: [['path', { d: 'M12 4c.8 4.6 3.4 7.2 8 8-4.6.8-7.2 3.4-8 8-.8-4.6-3.4-7.2-8-8 4.6-.8 7.2-3.4 8-8z' }]],
   torrent: [['path', { d: 'M8 4v16M4.5 16.5 8 20l3.5-3.5' }], ['path', { d: 'M16 20V4M12.5 7.5 16 4l3.5 3.5' }]],
   message: [['path', { d: 'M4 4h16v12H10l-5 4v-4H4z' }]],

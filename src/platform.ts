@@ -60,6 +60,7 @@ export function openAndroidVpnSettings(): boolean {
 /**
  * Отступы под системные панели. CSS берёт max(env(safe-area-inset-*), --android-inset-*):
  * старые WebView не знают про env() в режиме edge-to-edge, поэтому отступы присылает и Activity.
+ * Клавиатура ложится поверх страницы, и окну, прижатому к низу экрана, нужна её высота.
  * В браузере `?insets=32,24` имитирует телефон из макета (32 сверху, 24 снизу).
  */
 export function watchInsets(): void {
@@ -74,8 +75,9 @@ export function watchInsets(): void {
   if (bridge) {
     const pull = () => {
       try {
-        const v = JSON.parse(bridge.insets()) as { top: number; bottom: number; left: number; right: number };
+        const v = JSON.parse(bridge.insets()) as { top: number; bottom: number; left: number; right: number; keyboard?: number };
         apply(v.top, v.bottom, v.left, v.right);
+        root.style.setProperty('--android-keyboard', `${v.keyboard ?? 0}px`);
       } catch {
         // Отступы не пришли: остаётся env().
       }

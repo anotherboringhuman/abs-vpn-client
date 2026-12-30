@@ -16,7 +16,7 @@ import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : TauriActivity() {
   /** Отступы системных панелей в CSS-пикселях: сверху, справа, снизу, слева. */
-  @Volatile private var insets = "{\"top\":0,\"right\":0,\"bottom\":0,\"left\":0}"
+  @Volatile private var insets = "{\"top\":0,\"right\":0,\"bottom\":0,\"left\":0,\"keyboard\":0}"
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -49,7 +49,8 @@ class MainActivity : TauriActivity() {
       val bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
       val density = resources.displayMetrics.density
       fun css(px: Int) = Math.round(px / density)
-      insets = "{\"top\":${css(bars.top)},\"right\":${css(bars.right)},\"bottom\":${css(bars.bottom)},\"left\":${css(bars.left)}}"
+      val keyboard = windowInsets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+      insets = "{\"top\":${css(bars.top)},\"right\":${css(bars.right)},\"bottom\":${css(bars.bottom)},\"left\":${css(bars.left)},\"keyboard\":${css(keyboard)}}"
       webView.evaluateJavascript("window.dispatchEvent(new Event('abs-insets'))", null)
       ViewCompat.onApplyWindowInsets(view, windowInsets)
     }

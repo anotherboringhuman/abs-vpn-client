@@ -5,7 +5,7 @@
 //   node scripts/release.mjs fetch                — забрать версию, собранную на GitHub, и подписать app.json
 //   node scripts/release.mjs build                — запасной путь: собрать здесь, если GitHub недоступен
 //   node scripts/release.mjs domain new.site.com  — сменить домен подписки (можно несколько)
-//   node scripts/release.mjs download https://new.site.com/app/  — сменить адрес скачивания
+//   node scripts/release.mjs download https://new.site.com/app/  — сменить запасной адрес скачивания
 //   node scripts/release.mjs check                — проверить, что всё загружено; после этого версия считается выпущенной
 // Закрытые ключи лежат вне проекта, в %USERPROFILE%\.abs-vpn\release, и на экран не выводятся.
 import { spawnSync } from 'node:child_process';
@@ -102,6 +102,14 @@ function privateNoticeKey(config) {
   return key;
 }
 
+/**
+ * Откуда качать именно эту версию. Адрес «последняя» на GitHub меняется сразу после сборки, раньше,
+ * чем о новой версии узнают приложения, и файл не сошёлся бы с суммой. Поэтому пишем адрес с номером.
+ */
+const downloadsOf = (config, release) =>
+  config.updates.downloads.map((base) => (release ? base.replace(/\/releases\/latest\/download\/$/, `/releases/download/v${release.version}/`) : base));
+const onGithub = (base) => base.startsWith('https://github.com/');
+
 /** Подписывает app.json: домены из config/app.json и версия, которую предлагать. */
 function writeNotice(release, next) {
   const config = readConfig();
@@ -115,7 +123,7 @@ function writeNotice(release, next) {
     seq,
     subscriptionHosts: config.subscriptionHosts,
     oldSubscriptionHosts: config.oldSubscriptionHosts,
-    downloads: config.updates.downloads,
+    downloads: downloadsOf(config, next ?? release),
     release: next ?? release,
   };
   fs.mkdirSync(site, { recursive: true });
@@ -247,11 +255,11 @@ function finish(version) {
     files[platform] = { name, sha256: createHash('sha256').update(bytes).digest('hex'), size: bytes.length };
   }
   writeNotice(readRelease().release, { version, files });
+  const own = readConfig().updates.downloads.filter((base) => !onGithub(base));
   console.log(`
 Готово: версия ${version}, папка release/site.
-Сначала загрузите установочные файлы сюда, поверх прежних: ${readConfig().updates.downloads[0]}
+С GitHub приложения скачают её сами. Запасное место обновите тоже, поверх прежних файлов: ${own.join(', ') || 'его нет'}
 ${Object.values(files).map((f) => `  • ${f.name}`).join('\n')}
-app.json загружайте СРАЗУ ПОСЛЕ них: пока он старый, обновление из приложения выдаёт ошибку.
 ${whereToPut()}`);
 }
 
@@ -274,9 +282,11 @@ function changeDomain(hosts) {
 function changeDownloads(urls) {
   const bad = urls.find((u) => !isFolder(u));
   if (!urls.length || bad !== undefined) stop('Нужен адрес папки с https:// и чертой на конце: node scripts/release.mjs download https://new.site.com/app/');
-  patchConfig({ downloads: urls });
+  // GitHub остаётся первым: меняется только запасное место.
+  const downloads = [...new Set([...readConfig().updates.downloads.filter(onGithub), ...urls])];
+  patchConfig({ downloads });
   writeReleasedOnly();
-  console.log(`✔ Адрес скачивания: ${urls.join(', ')}\n${whereToPut()}`);
+  console.log(`✔ Адреса скачивания: ${downloads.join(', ')}\n${whereToPut()}`);
 }
 
 async function get(url) {
@@ -306,7 +316,7 @@ async function check() {
         report(false, `${place} — не открывается (${e.message})`);
       }
     }),
-    ...updates.downloads.flatMap((base) =>
+    ...downloadsOf({ updates }, release).flatMap((base) =>
       files.map(async (file) => {
         try {
           const same = createHash('sha256').update(await get(base + file.name)).digest('hex') === file.sha256;

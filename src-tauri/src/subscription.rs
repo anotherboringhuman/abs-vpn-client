@@ -339,6 +339,11 @@ impl<R: Runtime> Subscription<R> {
         })
     }
 
+    /// Есть ли конфиг для этого id: и у серверов, и у «Лучшей локации».
+    pub fn has_config(&self, id: &str) -> bool {
+        self.server_config(id).is_some()
+    }
+
     /// Сервер с таким id есть в списке (не считая «Лучшей локации»).
     pub fn has_server(&self, id: &str) -> bool {
         self.server_name(id, Lang::Ru).is_some()

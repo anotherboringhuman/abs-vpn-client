@@ -7,12 +7,12 @@ import { ListGroup, SettingRow } from '../components/Lists';
 import { config } from '../config';
 import { useI18n } from '../i18n';
 import { openUrl } from '../platform';
-import { appsText, chosenApps } from '../state/apps';
+import { pastVpn, splitOf, splitText } from '../state/choice';
 import { formatAgo } from '../state/format';
 import { useLayout, useNow } from '../state/hooks';
 import { useRouter } from '../state/router';
 import { useClient, useSnapshot } from '../vpn/context';
-import type { AppsSplit, AppUpdate, LanguageSetting } from '../vpn/types';
+import type { AppUpdate, LanguageSetting } from '../vpn/types';
 
 export function VersionText({ onSecretTap, withCore }: { onSecretTap: () => void; withCore: boolean }): ReactElement {
   const { t } = useI18n();
@@ -84,8 +84,11 @@ export function SettingsScreen({ onDevPanel }: { onDevPanel: () => void }): Reac
   const [report, setReport] = useState<'text' | 'copied' | 'failed'>('text');
   const { settings, connection } = snap;
   // Включённый VPN сам говорит, что у него стоит: выбор мог ещё не подействовать.
-  const chosen: AppsSplit = { mode: settings.apps.mode, count: chosenApps(settings.apps).length };
-  const apps = connection.apps ?? (connection.state === 'on' ? { ...chosen, count: 0 } : chosen);
+  const split = (what: 'apps' | 'sites') => {
+    const choice = settings[what];
+    return connection[what] ?? splitOf(choice, connection.state === 'on' ? [] : undefined);
+  };
+  const apps = split('apps');
   const phone = layout.kind === 'phone';
   const android = layout.platform === 'android';
 
@@ -149,9 +152,17 @@ export function SettingsScreen({ onDevPanel }: { onDevPanel: () => void }): Reac
         <SettingRow
           icon="apps"
           title={t('apps.title')}
-          description={appsText(apps, i18n)}
+          description={splitText('apps', apps, i18n)}
           onClick={() => {
             go('apps');
+          }}
+        />
+        <SettingRow
+          icon="sites"
+          title={t('sites.title')}
+          description={splitText('sites', split('sites'), i18n)}
+          onClick={() => {
+            go('sites');
           }}
         />
         {android ? (
@@ -167,7 +178,7 @@ export function SettingsScreen({ onDevPanel }: { onDevPanel: () => void }): Reac
           <SettingRow
             icon="lock"
             title={t('settings.killSwitch.title')}
-            description={t(apps.count ? 'settings.killSwitch.textApps' : 'settings.killSwitch.text')}
+            description={t(pastVpn(apps) ? 'settings.killSwitch.textApps' : 'settings.killSwitch.text')}
             control={<Switch label={t('settings.killSwitch.title')} checked={settings.killSwitch} onChange={(v) => { client.updateSettings({ killSwitch: v }); }} />}
           />
         )}

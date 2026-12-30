@@ -8,7 +8,7 @@
 
 use std::collections::BTreeMap;
 
-use abs_core::apps::{Apps, Choice, Split};
+use abs_core::apps::{Apps, Chosen, Done};
 use abs_core::ipc::RequestError;
 #[cfg(windows)]
 use abs_core::ipc::{Request, Response};
@@ -118,9 +118,9 @@ pub struct Update {
     /// Android: включено ли «Блокировать соединения без VPN». `None` — узнать сейчас нельзя:
     /// система отвечает, только пока VPN работает.
     pub lockdown: Option<bool>,
-    /// Какие приложения сейчас идут мимо туннеля или только через него.
-    /// `None` — через VPN идут все.
-    pub split: Option<Split>,
+    /// Какие приложения и сайты сейчас идут мимо туннеля, только через него или через свою локацию.
+    /// Пусто — через VPN идут все.
+    pub split: Done,
 }
 
 /// Приложение для экрана «Приложения».
@@ -251,42 +251,47 @@ impl<R: Runtime> AbsVpn<R> {
 
     /// Подключиться к серверу. `config` — элемент подписки без изменений: готовит его служба
     /// (Windows) или плагин (Android). `labels` — надписи для уведомления и плитки Android.
+    /// Выбор человека служба Windows получает раньше (`tunnel_apps`), а на Android сайты и локации
+    /// — часть самого запуска.
     pub fn tunnel_connect(
         &self,
         server: &str,
         config: Secret<Value>,
         app: &AppConfig,
         labels: &Labels,
+        chosen: &Chosen,
         who: Who,
     ) -> Result<Connect> {
         #[cfg(windows)]
-        let _ = (app, labels);
+        let _ = (app, labels, chosen);
         #[cfg(windows)]
         return windows_connect(server, config, who == Who::App);
         #[cfg(target_os = "android")]
         let _ = who;
         #[cfg(target_os = "android")]
-        return android::connect(&self.handle, server, &config, app, labels);
+        return android::connect(&self.handle, server, &config, app, labels, chosen);
         #[cfg(not(any(windows, target_os = "android")))]
         {
-            let _ = (server, config, app, labels, who);
+            let _ = (server, config, app, labels, chosen, who);
             Err(Error::Unsupported)
         }
     }
 
-    /// Android: сохранить выбранный сервер, не подключаясь, — его включат плитка и виджеты.
+    /// Android: сохранить запуск, не подключаясь: его включат плитка и виджеты. Работающий VPN
+    /// возьмёт из него новые сайты и локации после `tunnel_apps`.
     pub fn tunnel_stage(
         &self,
         server: &str,
         config: &Secret<Value>,
         app: &AppConfig,
         labels: &Labels,
+        chosen: &Chosen,
     ) -> Result<()> {
         #[cfg(target_os = "android")]
-        return android::stage(&self.handle, server, config, app, labels);
+        return android::stage(&self.handle, server, config, app, labels, chosen);
         #[cfg(not(target_os = "android"))]
         {
-            let _ = (server, config, app, labels);
+            let _ = (server, config, app, labels, chosen);
             Ok(())
         }
     }
@@ -303,17 +308,17 @@ impl<R: Runtime> AbsVpn<R> {
         }
     }
 
-    /// Какие приложения идут через VPN. Включённый VPN берёт выбор сразу: на экране недолго
+    /// Какие приложения и сайты идут через VPN. Включённый VPN берёт выбор сразу: на экране недолго
     /// «Подключение», а если сервер в этот момент не ответил, VPN пробует дальше. Выключенный
     /// Android помнит выбор для плитки и перезагрузки, служба Windows — пока сама работает.
-    pub fn tunnel_apps(&self, choice: &Choice) -> Result<()> {
+    pub fn tunnel_apps(&self, chosen: &Chosen) -> Result<()> {
         #[cfg(target_os = "android")]
-        return android::set_apps(&self.handle, &choice.rules());
+        return android::set_apps(&self.handle, &chosen.choice.rules());
         #[cfg(windows)]
-        return windows_apps(choice);
+        return windows_apps(chosen);
         #[cfg(not(any(windows, target_os = "android")))]
         {
-            let _ = choice;
+            let _ = chosen;
             Ok(())
         }
     }
@@ -437,6 +442,14 @@ impl<R: Runtime> AbsVpn<R> {
         Autostart::Off
     }
 
+    /// Windows: запускает службу, если она остановлена. `false` — она и так работает или запускается.
+    pub fn start_service(&self) -> Result<bool> {
+        #[cfg(windows)]
+        return windows_pipe::start_service();
+        #[cfg(not(windows))]
+        Err(Error::Unsupported)
+    }
+
     pub fn tunnel_disconnect(&self) -> Result<()> {
         #[cfg(windows)]
         return windows_pipe::request(&Request::Disconnect {}).map(|_| ());
@@ -456,7 +469,7 @@ impl<R: Runtime> AbsVpn<R> {
                 .spawn(move || {
                     windows_pipe::watch(move |status| {
                         on_update(Update {
-                            split: status.as_ref().and_then(|status| status.split),
+                            split: status.as_ref().map(Status::done).unwrap_or_default(),
                             status,
                             killed: false,
                             lockdown: None,
@@ -568,16 +581,19 @@ fn windows_connect(server: &str, config: Secret<Value>, patient: bool) -> Result
     }
 }
 
-/// Windows: выбор программ. Пути — с настоящими именами папок: программу могли переставить,
+/// Windows: выбор программ и сайтов. Пути — с настоящими именами папок: программу могли переставить,
 /// а ядру важен и регистр букв.
 #[cfg(windows)]
-fn windows_apps(choice: &Choice) -> Result<()> {
-    let choice = programs::request(choice);
+fn windows_apps(chosen: &Chosen) -> Result<()> {
+    let choice = programs::request(&chosen.choice);
     let request = Request::SetApps {
         mode: choice.mode,
         apps: choice.apps,
         helpers: choice.helpers,
         apart: choice.apart,
+        places: choice.places,
+        sites: choice.sites,
+        servers: chosen.servers.clone(),
     };
     match windows_pipe::request(&request)? {
         Response::Ok => Ok(()),

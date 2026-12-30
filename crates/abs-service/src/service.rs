@@ -220,6 +220,25 @@ pub fn set_rights(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Права на саму службу. Система и администраторы — как обычно. Вошедшие за компьютером — смотреть
+/// состояние и запускать (`RP`): остановленную службу приложение поднимет само, без перезагрузки.
+/// Останавливать и менять её они по-прежнему не могут.
+const SERVICE_RIGHTS: &str = "D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)\
+                              (A;;CCLCSWRPLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)";
+
+fn allow_start() -> Result<(), String> {
+    let status = std::process::Command::new(tool("sc.exe"))
+        .args(["sdset", NAMES.service, SERVICE_RIGHTS])
+        .stdout(std::process::Stdio::null())
+        .status()
+        .map_err(|e| format!("sc: {}", e.kind()))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("sc sdset: код {status}"))
+    }
+}
+
 fn wait_for(
     service: &windows_service::service::Service,
     state: ServiceState,
@@ -317,6 +336,10 @@ fn install() -> Result<(), String> {
         actions: Some(vec![restart(1), restart(3), restart(10)]),
     });
     let _ = service.set_failure_actions_on_non_crash_failures(true);
+    // Не вышло — приложение просто дождётся службы, как раньше.
+    if let Err(why) = allow_start() {
+        eprintln!("abs-service: право запускать службу не выдалось ({why})");
+    }
     service
         .start(&[] as &[&OsStr])
         .map_err(|e| format!("запуск службы: {e}"))?;

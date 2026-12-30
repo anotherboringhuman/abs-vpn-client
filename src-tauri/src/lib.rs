@@ -257,6 +257,13 @@ async fn apps_icons(
     blocking(move || vpn.app_icons(&ids)).await
 }
 
+/// Свой сайт на экране «Сайты»: домен из того, что ввёл человек, хоть из ссылки целиком.
+/// `null` — это не похоже на адрес сайта.
+#[tauri::command]
+fn site_domain(input: &str) -> Option<String> {
+    abs_core::sites::domain_of(input)
+}
+
 /// Android: дать разрешение на VPN и подключиться.
 #[tauri::command]
 fn vpn_grant(vpn: tauri::State<'_, Arc<Vpn>>) {
@@ -404,8 +411,9 @@ pub fn run() {
                 vpn.resume();
             }
             vpn.start();
-            // Подписка загрузилась или обновилась: плитке и виджетам нужны свежие серверы.
-            if cfg!(target_os = "android") {
+            // Подписка загрузилась или обновилась: свежие серверы нужны плитке и виджетам, а службе
+            // Windows — своим локациям.
+            {
                 let vpn = Arc::clone(&vpn);
                 handle.listen(subscription::EVENT, move |_| vpn.send(Command::Stage));
             }
@@ -469,6 +477,7 @@ pub fn run() {
             apps_list,
             apps_icons,
             apps_pick,
+            site_domain,
             vpn_grant,
             vpn_sign_in,
             vpn_release_block,
